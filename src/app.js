@@ -798,7 +798,7 @@ async function parseCsvToMatrixChunked(text, jobId) {
     return rows;
 }
 
-async function streamImportedRowsProgressively(parsedRows, jobId) {
+async function streamImportedRowsProgressively(parsedRows, jobId, sourceSheetName = '') {
     // Group rows in natural section order using a temporary parse so each section streams in cleanly start-to-finish
     const prevRows = appState.rows;
     appState.rows = parsedRows;
@@ -867,7 +867,21 @@ async function streamImportedRowsProgressively(parsedRows, jobId) {
     fitView();
     syncTableSearchHighlights();
     syncTableSelectionHighlights();
-    showToast(`IMPORTED ${totalRows} JOINT ROWS (${totalSections} SECTIONS)`);
+    const sheetSuffix = sourceSheetName ? ` (${sourceSheetName})` : '';
+    showToast(`IMPORTED ${totalRows} JOINT ROWS · ${totalSections} SECTIONS${sheetSuffix}`);
+}
+
+function selectWorkbookTargetSheet(workbook) {
+    const names = Array.isArray(workbook?.SheetNames) ? workbook.SheetNames : [];
+    if (names.length === 0) return { sheetName: null, isPpcs: false };
+
+    const exactPpcs = names.find((name) => String(name || '').trim().toUpperCase() === 'PPCS');
+    if (exactPpcs) return { sheetName: exactPpcs, isPpcs: true };
+
+    const partialPpcs = names.find((name) => /\bPPCS\b/i.test(String(name || '').trim()));
+    if (partialPpcs) return { sheetName: partialPpcs, isPpcs: true };
+
+    return { sheetName: names[0], isPpcs: false };
 }
 
 function handleExcelUpload(event) {
@@ -887,13 +901,22 @@ function handleExcelUpload(event) {
             if (jobId !== appState.importJobId) return;
 
             let matrix = null;
+            let detectedSheetLabel = '';
             if (isCsvFile && typeof e.target.result === 'string') {
                 matrix = await parseCsvToMatrixChunked(e.target.result, jobId);
             } else if (typeof XLSX !== 'undefined') {
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, { type: 'array' });
-                const firstSheetName = workbook.SheetNames[0];
-                const worksheet = workbook.Sheets[firstSheetName];
+                const { sheetName, isPpcs } = selectWorkbookTargetSheet(workbook);
+                if (!sheetName) {
+                    showToast('FILE EXCEL TIDAK MEMILIKI SHEET');
+                    return;
+                }
+                if (isPpcs) {
+                    detectedSheetLabel = `Sheet: ${sheetName}`;
+                    showToast(`MENDETEKSI SHEET ${sheetName}...`);
+                }
+                const worksheet = workbook.Sheets[sheetName];
                 matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
             }
 
@@ -907,7 +930,7 @@ function handleExcelUpload(event) {
             // Find the table header row that contains FROM and TO columns
             let headerRowIdx = -1;
             let headerMap = {};
-            const searchLimit = Math.min(matrix.length, 40);
+            const searchLimit = Math.min(matrix.length, 60);
 
             for (let r = 0; r < searchLimit; r++) {
                 const rowCells = matrix[r];
@@ -1064,7 +1087,7 @@ function handleExcelUpload(event) {
                 return;
             }
 
-            await streamImportedRowsProgressively(parsedRows, jobId);
+            await streamImportedRowsProgressively(parsedRows, jobId, detectedSheetLabel);
         } catch (err) {
             console.error(err);
             showToast('GAGAL MEMBACA FILE EXCEL / CSV');
