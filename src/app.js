@@ -1429,7 +1429,7 @@ function measureTextWidthPx(textOrLines, font) {
 }
 
 function getJointBoxWidth(joint) {
-    const termW = measureTextWidthPx(joint?.terminal || 'B1', '700 11px "JetBrains Mono", monospace');
+    const termW = measureTextWidthPx(joint?.terminal || 'B1', '700 11px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
     return Math.max(56, termW + 16);
 }
 
@@ -1437,7 +1437,7 @@ function getBranchItemMetrics(row, sideField) {
     const raw = (row[sideField] || '').trim();
     const lines = raw ? raw.split('\n').filter((l) => l.trim()) : [];
     const lineCount = Math.max(1, lines.length);
-    const textW = measureTextWidthPx(lines, '500 12px "JetBrains Mono", monospace');
+    const textW = measureTextWidthPx(lines, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
     // Include clearance for point circle above wire (branchY - 27) and multi-line text height
     const halfH = Math.max(36, Math.ceil((lineCount * 15) / 2) + 20);
     return { row, lines, textW, halfH };
@@ -1459,10 +1459,15 @@ function computeSideBranchOffsets(items, side, centerY, mode) {
             ys[i] = curY;
         }
     } else if (items.length === 1) {
-        if (side === 'left') {
-            ys[0] = centerY - Math.max(88, items[0].halfH + 48);
+        if (mode === 'reserveCenter') {
+            if (side === 'left') {
+                ys[0] = centerY - Math.max(88, items[0].halfH + 48);
+            } else {
+                ys[0] = centerY + Math.max(98, items[0].halfH + 54);
+            }
         } else {
-            ys[0] = centerY + Math.max(98, items[0].halfH + 54);
+            // Single branch on this side: prioritize a clean straight horizontal wire
+            ys[0] = centerY;
         }
     } else if (mode === 'reserveCenter') {
         const bridgeBandHalf = 48;
@@ -1531,8 +1536,8 @@ function computeMidStripOffsets(midStrips, centerY) {
  * using real measured text widths and exact dynamic line heights so text NEVER overlaps.
  */
 function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false) {
-    const branchFont = '500 12px "JetBrains Mono", monospace';
-    const tagFont = '700 9px "JetBrains Mono", monospace';
+    const branchFont = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const tagFont = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     const midCount = joint.midStrips.length;
     const specLines = joint.spec ? joint.spec.split('\n').filter((l) => l.trim()).length : 0;
     const jointBoxW = getJointBoxWidth(joint);
@@ -1585,7 +1590,7 @@ function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false
         if (rTot > maxMidRightExtent) maxMidRightExtent = rTot;
     });
 
-    const specW = joint.spec ? measureTextWidthPx(joint.spec, '500 9.5px "JetBrains Mono", monospace') / 2 + 12 : 0;
+    const specW = joint.spec ? measureTextWidthPx(joint.spec, '500 9.5px "Inter", -apple-system, BlinkMacSystemFont, sans-serif') / 2 + 12 : 0;
     const borderPadX = 32;
     const reqLeft = Math.max(maxInExtent, maxMidLeftExtent, halfBoxW + 74, specW) + borderPadX;
     const reqRight = Math.max(maxOutExtent, maxMidRightExtent, halfBoxW + 74, specW) + borderPadX;
@@ -1809,7 +1814,7 @@ function buildClusterGridLayout(clusters) {
                 j.bridges.forEach((b) => {
                     if (jointColIdx.get(b.to) === c) {
                         const bText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
-                        const w = measureTextWidthPx(bText, '500 12px "JetBrains Mono", monospace');
+                        const w = measureTextWidthPx(bText, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
                         if (w > maxBridgeTextW) maxBridgeTextW = w;
                     }
                 });
@@ -1829,7 +1834,7 @@ function buildClusterGridLayout(clusters) {
         const leftMargin = colMetrics[0].reqLeft;
         const rightMargin = colMetrics[colMetrics.length - 1].reqRight;
         const titleLabel = comp.map((j) => `${j.code} [${j.terminal}]`).join(' — ');
-        const minTitleW = measureTextWidthPx(titleLabel, '700 10px "JetBrains Mono", monospace') + 48;
+        const minTitleW = measureTextWidthPx(titleLabel, '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif') + 48;
 
         let boxW = leftMargin + colOffsets[colOffsets.length - 1] + rightMargin;
         let adjustedLeftMargin = leftMargin;
@@ -1970,7 +1975,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         drawDoubleLineBox(boxX, boxY, boxW, boxH, titleLabel);
 
         if (collectHit) {
-            const tagW = measureTextWidthPx(titleLabel, '700 10px "JetBrains Mono", monospace') + 18;
+            const tagW = measureTextWidthPx(titleLabel, '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif') + 18;
             collectHit({
                 type: 'section',
                 sectionCode,
@@ -2029,7 +2034,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const bridgeText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
             if (bridgeText) {
                 const lines = bridgeText.split('\n');
-                ctx.font = '500 12px "JetBrains Mono", monospace';
+                ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
                 ctx.fillStyle = '#0f172a';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'alphabetic';
@@ -2053,7 +2058,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             }
 
             if (collectHit && b.id) {
-                const bTxtW = measureTextWidthPx(bridgeText, '500 12px "JetBrains Mono", monospace');
+                const bTxtW = measureTextWidthPx(bridgeText, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
                 const halfW = Math.max(58, bTxtW / 2 + 12);
                 collectHit({
                     type: 'cct',
@@ -2106,10 +2111,10 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
                 if (collectHit && mRow.id) {
                     const { leftDisplayLines, rightDisplayLines } = parseMidStripLengths(mRow);
                     const leftW = Math.max(
-                        measureTextWidthPx('[MID-STRIP]', '700 9px "JetBrains Mono", monospace'),
-                        measureTextWidthPx(leftDisplayLines, '500 12px "JetBrains Mono", monospace')
+                        measureTextWidthPx('[MID-STRIP]', '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'),
+                        measureTextWidthPx(leftDisplayLines, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif')
                     );
-                    const rightW = measureTextWidthPx(rightDisplayLines, '500 12px "JetBrains Mono", monospace');
+                    const rightW = measureTextWidthPx(rightDisplayLines, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
                     const leftHalfH = Math.max(28, Math.ceil(((leftDisplayLines.length + 1) * 14) / 2) + 8);
                     const rightHalfH = Math.max(28, Math.ceil((Math.max(1, rightDisplayLines.length) * 14) / 2) + 8);
                     const leftEndX = centerX - spans.leftSpan;
@@ -2146,7 +2151,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const branchY = jY + jm.inRelYs[rIdx];
             drawLeftBranch(centerX - halfBoxW, jY, branchY, row, jointCodes);
 
-            const txtW = measureTextWidthPx(row.termF, '500 12px "JetBrains Mono", monospace');
+            const txtW = measureTextWidthPx(row.termF, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
                 const hlW = Math.max(150, txtW + 90);
                 collectSearchable({
@@ -2184,7 +2189,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const branchY = jY + jm.outRelYs[rIdx];
             drawRightBranch(centerX + halfBoxW, jY, branchY, row, jointCodes);
 
-            const txtW = measureTextWidthPx(row.termR, '500 12px "JetBrains Mono", monospace');
+            const txtW = measureTextWidthPx(row.termR, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
                 const hlW = Math.max(150, txtW + 90);
                 collectSearchable({
@@ -2235,7 +2240,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
         if (collectHit) {
             const specLines = joint.spec ? joint.spec.split('\n').filter((l) => l.trim()).length : 0;
-            const specHalfW = joint.spec ? measureTextWidthPx(joint.spec, '500 9.5px "JetBrains Mono", monospace') / 2 : 0;
+            const specHalfW = joint.spec ? measureTextWidthPx(joint.spec, '500 9.5px "Inter", -apple-system, BlinkMacSystemFont, sans-serif') / 2 : 0;
             const nodeHalfW = Math.max(halfBoxW + 6, specHalfW + 6, 34);
             collectHit({
                 type: 'section',
@@ -2279,7 +2284,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
             drawSharedLeftBranch(targets, kneeX, endX, branchY, sw.row, jointCodes);
 
-            const txtW = measureTextWidthPx(sw.row.termF, '500 12px "JetBrains Mono", monospace');
+            const txtW = measureTextWidthPx(sw.row.termF, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
                 collectSearchable({
                     x: endX - txtW / 2,
@@ -2338,7 +2343,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
             drawSharedRightBranch(sources, kneeX, endX, branchY, sw.row, jointCodes);
 
-            const txtW = measureTextWidthPx(sw.row.termR, '500 12px "JetBrains Mono", monospace');
+            const txtW = measureTextWidthPx(sw.row.termR, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
                 collectSearchable({
                     x: endX + txtW / 2,
@@ -2390,7 +2395,7 @@ function drawSearchMatchOverlays(matches, activeIndex) {
         if (isActive) {
             ctx.fillStyle = '#0f172a';
             ctx.fillRect(x, y - 16, 46, 15);
-            ctx.font = '700 9px "JetBrains Mono", monospace';
+            ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
             ctx.fillStyle = '#fbbf24';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
@@ -2516,7 +2521,7 @@ function drawDoubleLineBox(x, y, w, h, titleLabel) {
 
     // Section Header Tag on Top-Left of Double-Lined Box
     if (titleLabel) {
-        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         const textW = ctx.measureText(titleLabel).width;
         const tagW = textW + 16;
         const tagH = 19;
@@ -2585,7 +2590,7 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
             ? ((jointX + halfBoxW) + rightEndX) / 2
             : (jointX + rightEndX) / 2;
 
-        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#0369a1';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
@@ -2612,13 +2617,13 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
     const leftStartY = branchY - leftTotalH / 2 + 7;
 
     ctx.save();
-    ctx.font = '700 9px "JetBrains Mono", monospace';
+    ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#0369a1';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText('[MID-STRIP]', leftTextX, leftStartY);
 
-    ctx.font = '500 12px "JetBrains Mono", monospace';
+    ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#0f172a';
     leftDisplayLines.forEach((line, i) => {
         ctx.fillText(line, leftTextX, leftStartY + (i + 1) * 14);
@@ -2640,8 +2645,11 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
 function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
     const kneeX = jointEdgeX - 65;
     const endX = kneeX - 95;
+    const wirePts = Math.abs(branchY - jointY) < 0.5
+        ? [[jointEdgeX, jointY], [endX, jointY]]
+        : [[jointEdgeX, jointY], [kneeX, branchY], [endX, branchY]];
 
-    drawColoredWirePath([[jointEdgeX, jointY], [kneeX, branchY], [endX, branchY]], row.wireColor, 2.2);
+    drawColoredWirePath(wirePts, row.wireColor, 2.2);
 
     const pointLabel = (row.from && !jointCodes.has(row.from)) ? row.from : '';
     if (pointLabel) {
@@ -2655,7 +2663,7 @@ function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
 
-        ctx.font = '500 12px "JetBrains Mono", monospace';
+        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#0f172a';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
@@ -2669,8 +2677,11 @@ function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
 function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
     const kneeX = jointEdgeX + 65;
     const endX = kneeX + 95;
+    const wirePts = Math.abs(branchY - jointY) < 0.5
+        ? [[jointEdgeX, jointY], [endX, jointY]]
+        : [[jointEdgeX, jointY], [kneeX, branchY], [endX, branchY]];
 
-    drawColoredWirePath([[jointEdgeX, jointY], [kneeX, branchY], [endX, branchY]], row.wireColor, 2.2);
+    drawColoredWirePath(wirePts, row.wireColor, 2.2);
 
     const pointLabel = (row.to && !jointCodes.has(row.to)) ? row.to : '';
     if (pointLabel) {
@@ -2684,7 +2695,7 @@ function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
 
-        ctx.font = '500 12px "JetBrains Mono", monospace';
+        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#0f172a';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -2705,7 +2716,7 @@ function drawPointCircle(x, y, label) {
     ctx.strokeStyle = '#0f172a';
     ctx.stroke();
 
-    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#0f172a';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2769,7 +2780,7 @@ function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes) {
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
 
-        ctx.font = '500 12px "JetBrains Mono", monospace';
+        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#0f172a';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
@@ -2798,7 +2809,7 @@ function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes) {
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
 
-        ctx.font = '500 12px "JetBrains Mono", monospace';
+        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#0f172a';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -2826,7 +2837,7 @@ function drawJointNode(x, y, joint, customBoxW) {
     ctx.strokeStyle = '#0f172a';
     ctx.stroke();
 
-    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#0f172a';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2839,7 +2850,7 @@ function drawJointNode(x, y, joint, customBoxW) {
     ctx.strokeStyle = '#0f172a';
     ctx.strokeRect(x - boxW / 2, y - boxH / 2, boxW, boxH);
 
-    ctx.font = '700 11px "JetBrains Mono", monospace';
+    ctx.font = '700 11px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#0f172a';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2848,7 +2859,7 @@ function drawJointNode(x, y, joint, customBoxW) {
     // Protection / Sleeve Spec below box (e.g., ES2000-3, L=60)
     if (joint.spec) {
         const specLines = joint.spec.split('\n');
-        ctx.font = '500 9.5px "JetBrains Mono", monospace';
+        ctx.font = '500 9.5px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#334155';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
@@ -3115,7 +3126,7 @@ function renderSingleClusterOffscreenCanvas(cluster, jointCodes, pageNum, totalP
         // Engineering Title Block (Bottom-Right)
         const secName = cluster.map((j) => j.code).join(' — ');
         const termName = cluster.map((j) => j.terminal).join(' / ');
-        const tbW = Math.min(logicalW - 24, Math.max(300, Math.ceil(measureTextWidthPx(`SEC: ${secName}   TERM: ${termName}`, '700 10px "JetBrains Mono", monospace')) + 44));
+        const tbW = Math.min(logicalW - 24, Math.max(300, Math.ceil(measureTextWidthPx(`SEC: ${secName}   TERM: ${termName}`, '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif')) + 44));
         const tbH = 44;
         const tbX = logicalW - 10 - tbW;
         const tbY = logicalH - 10 - tbH;
@@ -3127,7 +3138,7 @@ function renderSingleClusterOffscreenCanvas(cluster, jointCodes, pageNum, totalP
 
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(tbX, tbY, tbW, 16);
-        ctx.font = '700 9px "JetBrains Mono", monospace';
+        ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#fbbf24';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -3142,7 +3153,7 @@ function renderSingleClusterOffscreenCanvas(cluster, jointCodes, pageNum, totalP
         ctx.stroke();
 
         ctx.fillStyle = '#0f172a';
-        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(`SEC: ${secName}`, tbX + 8, tbY + 30);
         ctx.fillStyle = '#334155';
