@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Joint Drawing Maker</title>
+    <meta name="description" content="Wiring harness joint schematic and middle-stripping drawing tool.">
+    <meta property="og:title" content="Joint Drawing Maker">
+    <meta property="og:description" content="Wiring harness joint schematic and middle-stripping drawing tool.">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/src/styles.css">
+    <script src="https://unpkg.com/lucide@latest" defer></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" defer></script>
+    <script type="module" src="/src/app.js"></script>
+</head>
+<body>
+    <!-- macOS Unified Top Toolbar -->
+    <header class="topbar">
+        <div class="topbar-brand">
+            <div class="brand-badge" aria-hidden="true">
+                <i data-lucide="cpu" class="icon-md"></i>
+            </div>
+            <h1 class="brand-title">Joint Drawing Maker</h1>
+        </div>
+
+        <div class="topbar-actions">
+            <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden-input">
+            <div class="toolbar-group">
+                <button type="button" id="btnTemplateXls" class="btn-tool" title="Download Template Excel">
+                    <i data-lucide="file-spreadsheet" class="icon-sm"></i>
+                    <span class="btn-label-md">Template</span>
+                </button>
+                <button type="button" id="btnImportXls" class="btn-tool" title="Unggah File Excel / CSV">
+                    <i data-lucide="upload" class="icon-sm"></i>
+                    <span class="btn-label-md">Import</span>
+                </button>
+            </div>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-group">
+                <button type="button" id="btnLoadSample" class="btn-tool">
+                    Sample
+                </button>
+                <button type="button" id="btnClearAll" class="btn-tool btn-destructive">
+                    Clear
+                </button>
+            </div>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-group">
+                <button type="button" id="btnExportXlsx" class="btn-tool" title="Export Excel per Section Joint (1 Sheet = 1 Section)">
+                    <i data-lucide="sheet" class="icon-sm"></i>
+                    <span>XLSX</span>
+                </button>
+                <button type="button" id="btnExportPdf" class="btn-tool" title="Export PDF per Page per 1 Section Joint">
+                    <i data-lucide="file-text" class="icon-sm"></i>
+                    <span>PDF</span>
+                </button>
+                <button type="button" id="btnExportZip" class="btn-tool" title="Export PNG per Section Joint dalam ZIP">
+                    <i data-lucide="folder-archive" class="icon-sm"></i>
+                    <span>PNG Zip</span>
+                </button>
+            </div>
+            <button type="button" id="btnExportPng" class="btn-export" title="Export Full Canvas PNG">
+                <i data-lucide="download" class="icon-sm"></i>
+                <span>Export PNG</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Split Layout -->
+    <main id="workspaceMain" class="workspace">
+        <!-- LEFT PANEL: Circuit & Joint Table -->
+        <aside class="panel-left">
+            <div class="panel-subheader">
+                <div class="subheader-title">
+                    <span>Circuit &amp; Joint Table</span>
+                </div>
+                <span class="subheader-meta font-mono-tech">
+                    Center: <strong>From = To = Jx</strong>
+                </span>
+            </div>
+
+            <div class="table-section-wrapper">
+                <div class="table-scroll-area">
+                    <table class="cct-table">
+                        <colgroup>
+                            <col class="col-term-f">
+                            <col class="col-from">
+                            <col class="col-switch">
+                            <col class="col-to">
+                            <col class="col-term-r">
+                            <col class="col-color">
+                            <col class="col-del">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th class="th-terminal">Term-F</th>
+                                <th class="th-center">From</th>
+                                <th class="th-center" title="Switch From / To">⇄</th>
+                                <th class="th-center">To</th>
+                                <th class="th-terminal">Term-R</th>
+                                <th class="th-center" title="Wire Color Code">Color</th>
+                                <th class="th-center">Del</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cctTableBody"></tbody>
+                    </table>
+                    <datalist id="wireColorOptions">
+                        <option value="B">Black</option>
+                        <option value="W">White</option>
+                        <option value="R">Red</option>
+                        <option value="L">Blue</option>
+                        <option value="G">Green</option>
+                        <option value="Y">Yellow</option>
+                        <option value="P">Pink</option>
+                        <option value="Br">Brown</option>
+                        <option value="O">Orange</option>
+                        <option value="Lg">Light Green</option>
+                        <option value="Sb">Sky Blue</option>
+                        <option value="V">Violet</option>
+                        <option value="Gy">Grey</option>
+                        <option value="B-W">Black with White Stripe</option>
+                        <option value="W-L">White with Blue Stripe</option>
+                    </datalist>
+
+                    <div class="table-actions">
+                        <button type="button" id="btnAddJointCenter" class="btn-action-primary">
+                            <i data-lucide="cpu" class="icon-sm"></i>
+                            <span>Joint Center</span>
+                        </button>
+                        <button type="button" id="btnAddMidStrip" class="btn-action-mid" title="Tambah wire middle stripping (lurus poin ke poin)">
+                            <i data-lucide="minus" class="icon-sm"></i>
+                            <span>Mid-Strip</span>
+                        </button>
+                        <button type="button" id="btnAddRow" class="btn-action-dashed">
+                            <i data-lucide="plus" class="icon-sm"></i>
+                            <span>Add CCT Row</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="panel-footer">
+                    <span>F: From side · R: To side</span>
+                    <span class="font-mono-tech">Shift+Enter for multi-line</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- RIGHT PANEL: CAD Schematic Viewport -->
+        <section class="panel-right">
+            <div class="panel-subheader viewport-subheader">
+                <div class="subheader-title">
+                    <button type="button" id="btnTogglePanel" class="btn-toggle-panel" title="Sembunyikan / Tampilkan Tabel">
+                        <i data-lucide="panel-left-close" class="icon-sm"></i>
+                        <span id="togglePanelLabel">Hide Table</span>
+                    </button>
+                    <span class="viewport-title-text">CAD Schematic</span>
+                </div>
+                <div class="viewport-controls-group">
+                    <div class="canvas-find-bar">
+                        <i data-lucide="search" class="icon-sm find-icon"></i>
+                        <input type="text" id="canvasFindInput" class="canvas-find-input" placeholder="Find CCT or terminal..." autocomplete="off">
+                        <span id="canvasFindCount" class="canvas-find-count font-mono-tech">0/0</span>
+                        <button type="button" id="btnFindPrev" class="btn-vp" title="Previous Match (Shift+Enter)">↑</button>
+                        <button type="button" id="btnFindNext" class="btn-vp" title="Next Match (Enter)">↓</button>
+                        <button type="button" id="btnFindClear" class="btn-vp" title="Clear Search (Esc)">×</button>
+                    </div>
+                    <div class="viewport-controls">
+                        <button type="button" id="btnZoomOut" class="btn-vp" title="Zoom Out">−</button>
+                        <span id="zoomLevelLabel" class="zoom-label font-mono-tech">100%</span>
+                        <button type="button" id="btnZoomIn" class="btn-vp" title="Zoom In">+</button>
+                        <span class="vp-divider" aria-hidden="true"></span>
+                        <button type="button" id="btnResetView" class="btn-vp btn-vp-text" title="Reset View">Fit</button>
+                        <span class="vp-divider" aria-hidden="true"></span>
+                        <label class="vp-grid-toggle">
+                            <input type="checkbox" id="toggleGridCheckbox" checked>
+                            <span>Grid</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div id="canvasWrapper" class="canvas-wrapper">
+                <canvas id="drawingCanvas" class="drawing-canvas"></canvas>
+
+                <!-- Empty Canvas Hint -->
+                <div id="emptyCanvasHint" class="empty-hint">
+                    <div class="empty-hint-box">
+                        <p class="empty-hint-title">Canvas Ready</p>
+                        <p class="empty-hint-desc">
+                            Isi <strong>Terminal = B1</strong>, <strong>From = J1</strong>, <strong>To = J1</strong> di tabel kiri atau impor template
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Bottom-Right Engineering Title Block -->
+                <div class="title-block">
+                    <div class="title-block-header">
+                        <span>Wiring Harness DWG</span>
+                        <span class="font-mono-tech">1:1</span>
+                    </div>
+                    <div class="title-block-grid">
+                        <div class="title-block-cell title-block-cell-left">
+                            <span class="title-block-label">Joint No.</span>
+                            <strong id="titleBlockSection" class="title-block-value font-mono-tech">-</strong>
+                        </div>
+                        <div class="title-block-cell">
+                            <span class="title-block-label">Joint Term</span>
+                            <strong id="titleBlockTerm" class="title-block-value font-mono-tech">-</strong>
+                        </div>
+                    </div>
+                    <div class="title-block-footer">
+                        <span>Drag to pan · Scroll to zoom</span>
+                        <span class="font-mono-tech">mm</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-footer viewport-footer">
+                <span>Multi-joint sections auto-framed</span>
+                <span>Mid-strip straight point-to-point</span>
+            </div>
+        </section>
+    </main>
+
+    <!-- Toast Notification -->
+    <div id="toastNotification" class="toast" role="status" aria-live="polite">
+        <span id="toastMessage">Ready</span>
+    </div>
+</body>
+</html>

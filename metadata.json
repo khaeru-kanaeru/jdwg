@@ -1,0 +1,6 @@
+{
+  "name": "Joint Drawing Maker",
+  "description": "Wiring harness joint schematic and middle-stripping drawing tool.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

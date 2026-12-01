@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Joint Drawing Maker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        .font-mono-tech {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #94a3b8;
+            border-radius: 2px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+    </style>
+</head>
+<body class="bg-slate-200 text-slate-900 h-screen flex flex-col select-none">
+
+    <!-- Industrial CAD Top Bar -->
+    <header class="bg-slate-900 text-slate-100 border-b border-slate-700 px-4 py-2 flex items-center justify-between shrink-0 z-20">
+        <div class="flex items-center gap-3">
+            <div class="w-7 h-7 bg-amber-500 text-slate-950 flex items-center justify-center rounded-xs font-bold">
+                <i data-lucide="cpu" class="w-4 h-4"></i>
+            </div>
+            <div class="flex items-center gap-2.5">
+                <h1 class="font-bold text-xs tracking-wider uppercase text-white">JOINT DRAWING MAKER</h1>
+                <span class="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono-tech bg-slate-800 text-amber-400 border border-slate-700">WH-CAD // REV.A</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+            <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelUpload(event)">
+            <button onclick="downloadExcelTemplate()" class="px-2.5 py-1 text-[11px] font-mono-tech font-medium text-emerald-400 hover:text-emerald-200 hover:bg-emerald-950/60 border border-slate-700 transition flex items-center gap-1" title="Download Template Excel">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                <span class="hidden md:inline">TEMPLATE XLS</span>
+            </button>
+            <button onclick="document.getElementById('excelFileInput').click()" class="px-2.5 py-1 text-[11px] font-mono-tech font-medium text-sky-400 hover:text-sky-200 hover:bg-sky-950/60 border border-slate-700 transition flex items-center gap-1" title="Unggah File Excel">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span class="hidden md:inline">IMPORT XLS</span>
+            </button>
+            <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
+            <button onclick="loadSampleDiagram()" class="px-2.5 py-1 text-[11px] font-mono-tech font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700 transition">
+                LOAD SAMPLE
+            </button>
+            <button onclick="clearAllData()" class="px-2.5 py-1 text-[11px] font-mono-tech font-medium text-rose-400 hover:text-rose-200 hover:bg-rose-950/60 border border-slate-700 transition">
+                CLEAR
+            </button>
+            <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
+            <button onclick="exportCanvasPNG()" class="px-3 py-1 text-[11px] font-mono-tech font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>EXPORT DWG (PNG)</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Split Layout -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- LEFT PANEL: Engineering Spec & CCT Input Matrix -->
+        <aside class="w-full lg:w-[460px] bg-slate-100 border-r-2 border-slate-400 flex flex-col h-1/2 lg:h-full shrink-0 z-10">
+            
+            <!-- Unified 3-Column Engineering Matrix (Terminal / From / To) -->
+            <div class="px-3 py-2 bg-slate-200 border-b border-slate-300 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 bg-amber-500 inline-block"></span>
+                    <span class="text-[11px] font-mono-tech font-bold uppercase tracking-wider text-slate-800">CIRCUIT & JOINT TABLE</span>
+                </div>
+                <span class="text-[10px] font-mono-tech text-slate-600 bg-white px-2 py-0.5 border border-slate-300">
+                    CENTER: <strong class="text-slate-900">FROM = TO = Jx</strong>
+                </span>
+            </div>
+
+            <div id="tableSectionWrapper" class="flex-1 flex flex-col overflow-hidden bg-white">
+                <div class="flex-1 overflow-y-auto">
+                    <table class="w-full border-collapse text-left">
+                        <thead class="bg-slate-800 text-slate-100 sticky top-0 z-10 text-[10px] font-mono-tech uppercase tracking-wider">
+                            <tr>
+                                <th class="py-2 pl-3 pr-2 w-[46%] border-r border-slate-700">TERMINAL / JOINT SPEC</th>
+                                <th class="py-2 px-1 w-[20%] text-center border-r border-slate-700">FROM</th>
+                                <th class="py-2 px-0.5 w-[6%] text-center border-r border-slate-700" title="Switch From / To">⇄</th>
+                                <th class="py-2 px-1 w-[20%] text-center border-r border-slate-700">TO</th>
+                                <th class="py-2 px-1 w-[8%] text-center">DEL</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cctTableBody" class="divide-y divide-slate-300 text-xs">
+                            <!-- Rows -->
+                        </tbody>
+                    </table>
+
+                    <div class="p-2.5 bg-slate-50 border-t border-slate-200 flex gap-2">
+                        <button onclick="addJointCenterRow(true)" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-amber-400 font-mono-tech text-[11px] font-bold uppercase tracking-wide transition flex items-center justify-center gap-1 shrink-0">
+                            <i data-lucide="cpu" class="w-3.5 h-3.5"></i> + JOINT CENTER
+                        </button>
+                        <button onclick="addRow(true)" class="flex-1 py-1.5 border border-dashed border-slate-400 hover:border-slate-800 hover:bg-white text-slate-700 font-mono-tech text-[11px] font-semibold uppercase tracking-wide transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i> ADD CCT ROW [ENTER]
+                        </button>
+                    </div>
+                </div>
+                <div class="px-3 py-1.5 bg-slate-200 border-t border-slate-300 text-[10px] font-mono-tech text-slate-600 flex items-center justify-between">
+                    <span>MID-STRIP: <strong class="text-slate-800">FROM=10, TO=20</strong></span>
+                    <span>[SHIFT+ENTER] MULTI-LINE</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- RIGHT PANEL: CAD Schematic Viewport -->
+        <section class="flex-1 flex flex-col bg-slate-300 h-1/2 lg:h-full relative overflow-hidden p-2 sm:p-3">
+            <div id="canvasWrapper" class="flex-1 relative bg-white border-2 border-slate-800 shadow-sm overflow-hidden cursor-grab active:cursor-grabbing">
+                <canvas id="drawingCanvas" class="w-full h-full block"></canvas>
+
+                <!-- Empty Canvas Hint -->
+                <div id="emptyCanvasHint" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-400">
+                    <div class="border border-dashed border-slate-300 bg-slate-50/90 px-6 py-4 text-center">
+                        <p class="font-mono-tech text-xs font-bold uppercase tracking-wider text-slate-600">SHEET EMPTY // READY FOR INPUT</p>
+                        <p class="font-mono-tech text-[11px] text-slate-500 mt-1">Isi <strong class="text-slate-800">Terminal = B1</strong>, <strong class="text-slate-800">From = J1</strong>, <strong class="text-slate-800">To = J1</strong> di tabel kiri</p>
+                    </div>
+                </div>
+
+                <!-- Top-Right CAD Viewport Controls -->
+                <div class="absolute top-2.5 right-2.5 flex items-center gap-1 bg-slate-900 text-slate-100 p-1 border border-slate-700 z-10 text-[11px] font-mono-tech">
+                    <button onclick="changeZoom(-0.1)" class="px-2 py-0.5 hover:bg-slate-700 transition" title="Zoom Out">-</button>
+                    <span id="zoomLevelLabel" class="px-1.5 text-amber-400">100%</span>
+                    <button onclick="changeZoom(0.1)" class="px-2 py-0.5 hover:bg-slate-700 transition" title="Zoom In">+</button>
+                    <div class="w-px h-3.5 bg-slate-700 mx-0.5"></div>
+                    <button onclick="resetView()" class="px-2 py-0.5 hover:bg-slate-700 transition" title="Reset View">FIT</button>
+                    <div class="w-px h-3.5 bg-slate-700 mx-0.5"></div>
+                    <label class="flex items-center gap-1 px-1.5 py-0.5 cursor-pointer hover:bg-slate-800">
+                        <input type="checkbox" id="toggleGridCheckbox" checked onchange="renderDiagram()" class="accent-amber-500 w-3 h-3">
+                        <span>GRID</span>
+                    </label>
+                </div>
+
+                <!-- Bottom-Right Engineering Title Block -->
+                <div class="pointer-events-none absolute bottom-2.5 right-2.5 bg-white/95 border-2 border-slate-900 font-mono-tech text-[10px] z-10 min-w-[230px]">
+                    <div class="bg-slate-900 text-amber-400 px-2 py-0.5 font-bold tracking-wider uppercase flex justify-between">
+                        <span>WIRING HARNESS DWG</span>
+                        <span>SCALE 1:1</span>
+                    </div>
+                    <div class="grid grid-cols-2 border-b border-slate-400">
+                        <div class="px-2 py-1 border-r border-slate-400">
+                            <span class="block text-[8px] text-slate-500">JOINT NO.</span>
+                            <strong id="titleBlockSection" class="text-slate-900">-</strong>
+                        </div>
+                        <div class="px-2 py-1">
+                            <span class="block text-[8px] text-slate-500">JOINT TERM</span>
+                            <strong id="titleBlockTerm" class="text-slate-900">-</strong>
+                        </div>
+                    </div>
+                    <div class="px-2 py-0.5 text-[9px] text-slate-500 flex justify-between bg-slate-100">
+                        <span>PAN: DRAG // ZOOM: SCROLL</span>
+                        <span>UNIT: MM</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Toast Notification -->
+    <div id="toastNotification" class="fixed bottom-4 left-4 bg-slate-900 text-amber-400 border border-slate-700 px-3.5 py-2 text-xs font-mono-tech shadow-lg transform translate-y-16 opacity-0 transition-all duration-200 z-50">
+        <span id="toastMessage">READY</span>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+        const canvasWrapper = document.getElementById('canvasWrapper');
+
+        const appState = {
+            rows: [],
+            zoom: 1.0,
+            panX: 0,
+            panY: 0,
+            isDragging: false,
+            dragStartX: 0,
+            dragStartY: 0
+        };
+
+        function generateId() {
+            return 'row_' + Math.random().toString(36).substring(2, 9);
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toastNotification');
+            const msgEl = document.getElementById('toastMessage');
+            if (!toast || !msgEl) return;
+            msgEl.textContent = msg;
+            toast.classList.remove('translate-y-16', 'opacity-0');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                toast.classList.add('translate-y-16', 'opacity-0');
+            }, 2200);
+        }
+
+        // Parse rows into structured Joint Centers + Wire Circuits (including Middle Stripping)
+        function parseTableModel() {
+            const jointsMap = new Map();
+            const wireRows = [];
+            let currentContextJointCode = null;
+
+            // Pass 1: Identify explicit Joint Centers (From === To)
+            appState.rows.forEach(row => {
+                const f = (row.from || '').trim().toUpperCase();
+                const t = (row.to || '').trim().toUpperCase();
+                const termRaw = (row.terminal || '').trim();
+
+                if (f && t && f === t) {
+                    const lines = termRaw ? termRaw.split('\n') : [];
+                    const boxTerminal = lines[0] || 'B1';
+                    const spec = lines.slice(1).join('\n');
+
+                    jointsMap.set(f, {
+                        code: f,
+                        terminal: boxTerminal,
+                        spec: spec,
+                        incoming: [],
+                        outgoing: [],
+                        bridges: [],
+                        midStrips: []
+                    });
+                    currentContextJointCode = f;
+                } else if (f || t || termRaw) {
+                    wireRows.push({
+                        id: row.id,
+                        terminal: termRaw,
+                        from: f,
+                        to: t,
+                        contextJoint: currentContextJointCode
+                    });
+                }
+            });
+
+            // Auto-infer Joint node if user entered Jx in From/To without explicit From=Jx & To=Jx row yet
+            if (jointsMap.size === 0) {
+                wireRows.forEach(w => {
+                    if (/^J\d*$/i.test(w.to) && !jointsMap.has(w.to)) {
+                        jointsMap.set(w.to, { code: w.to, terminal: 'B1', spec: '', incoming: [], outgoing: [], bridges: [], midStrips: [] });
+                    } else if (/^J\d*$/i.test(w.from) && !jointsMap.has(w.from)) {
+                        jointsMap.set(w.from, { code: w.from, terminal: 'B1', spec: '', incoming: [], outgoing: [], bridges: [], midStrips: [] });
+                    }
+                });
+            }
+
+            const jointCodes = new Set(jointsMap.keys());
+            const jointsList = Array.from(jointsMap.values());
+            const defaultJoint = jointsList[0] || null;
+
+            // Pass 2: Route wires to Joint Centers
+            wireRows.forEach(w => {
+                const fromIsJoint = jointCodes.has(w.from);
+                const toIsJoint = jointCodes.has(w.to);
+
+                if (fromIsJoint && toIsJoint && w.from !== w.to) {
+                    jointsMap.get(w.from).bridges.push(w);
+                } else if (toIsJoint) {
+                    jointsMap.get(w.to).incoming.push(w);
+                } else if (fromIsJoint) {
+                    jointsMap.get(w.from).outgoing.push(w);
+                } else {
+                    const targetJoint = (w.contextJoint && jointsMap.get(w.contextJoint)) || defaultJoint;
+                    if (!targetJoint) return;
+
+                    if (w.from && w.to) {
+                        // MIDDLE STRIPPING CASE: From = Point A, To = Point B passing through Joint Center
+                        targetJoint.midStrips.push(w);
+                    } else if (w.from && !w.to) {
+                        targetJoint.incoming.push(w);
+                    } else if (!w.from && w.to) {
+                        targetJoint.outgoing.push(w);
+                    } else {
+                        targetJoint.incoming.push(w);
+                    }
+                }
+            });
+
+            // Pass 3: Group connected joints together into separate Double-Lined Box Clusters
+            const visited = new Set();
+            const clusters = [];
+
+            const adj = new Map();
+            jointsList.forEach(j => adj.set(j.code, new Set()));
+            jointsList.forEach(j => {
+                j.bridges.forEach(b => {
+                    if (adj.has(b.to)) {
+                        adj.get(j.code).add(b.to);
+                        adj.get(b.to).add(j.code);
+                    }
+                });
+            });
+
+            jointsList.forEach(j => {
+                if (!visited.has(j.code)) {
+                    const comp = [];
+                    const queue = [j.code];
+                    visited.add(j.code);
+                    while (queue.length > 0) {
+                        const curr = queue.shift();
+                        comp.push(jointsMap.get(curr));
+                        adj.get(curr).forEach(neighbor => {
+                            if (!visited.has(neighbor)) {
+                                visited.add(neighbor);
+                                queue.push(neighbor);
+                            }
+                        });
+                    }
+                    clusters.push(comp);
+                }
+            });
+
+            return { jointsList, jointCodes, clusters };
+        }
+
+        function getLatestJointCode() {
+            for (let i = appState.rows.length - 1; i >= 0; i--) {
+                const f = (appState.rows[i].from || '').trim().toUpperCase();
+                const t = (appState.rows[i].to || '').trim().toUpperCase();
+                if (f && f === t) return f;
+                if (/^J/i.test(t)) return t;
+                if (/^J/i.test(f)) return f;
+            }
+            return 'J1';
+        }
+
+        function addJointCenterRow(focusNew = false) {
+            const existingCenters = appState.rows.filter(r => {
+                const f = (r.from || '').trim().toUpperCase();
+                const t = (r.to || '').trim().toUpperCase();
+                return f && f === t;
+            });
+            const nextNum = existingCenters.length + 1;
+            const jCode = 'J' + nextNum;
+
+            appState.rows.push({
+                id: generateId(),
+                terminal: 'B' + nextNum,
+                from: jCode,
+                to: jCode
+            });
+
+            refreshUI();
+            if (focusNew) {
+                setTimeout(() => {
+                    const inputs = document.querySelectorAll('#cctTableBody .terminal-input');
+                    if (inputs.length > 0) {
+                        inputs[inputs.length - 1].focus();
+                        inputs[inputs.length - 1].select();
+                    }
+                }, 30);
+            }
+        }
+
+        function addRow(focusNew = false) {
+            const activeJ = getLatestJointCode();
+            appState.rows.push({
+                id: generateId(),
+                terminal: '',
+                from: '',
+                to: activeJ
+            });
+            refreshUI();
+
+            if (focusNew) {
+                setTimeout(() => {
+                    const inputs = document.querySelectorAll('#cctTableBody .terminal-input');
+                    if (inputs.length > 0) {
+                        inputs[inputs.length - 1].focus();
+                    }
+                }, 30);
+            }
+        }
+
+        function updateRow(rowId, field, value) {
+            const row = appState.rows.find(r => r.id === rowId);
+            if (!row) return;
+
+            const prevFrom = (row.from || '').trim().toUpperCase();
+            const prevTo = (row.to || '').trim().toUpperCase();
+            const wasCenter = prevFrom && prevFrom === prevTo;
+
+            row[field] = (field === 'from' || field === 'to') ? value.toUpperCase() : value;
+
+            const currFrom = (row.from || '').trim().toUpperCase();
+            const currTo = (row.to || '').trim().toUpperCase();
+            const isCenter = currFrom && currFrom === currTo;
+
+            // Update aligned row styling without shifting vertical grid height
+            if (wasCenter !== isCenter) {
+                const tr = document.querySelector(`tr[data-row-id="${rowId}"]`);
+                if (tr) {
+                    const badge = tr.querySelector('.center-badge');
+                    if (isCenter) {
+                        tr.classList.add('bg-amber-50/80', 'border-l-4', 'border-l-amber-500');
+                        if (badge) badge.classList.remove('hidden');
+                    } else {
+                        tr.classList.remove('bg-amber-50/80', 'border-l-4', 'border-l-amber-500');
+                        if (badge) badge.classList.add('hidden');
+                    }
+                }
+            }
+
+            updateTitleBlockAndWatermark();
+            renderDiagram();
+        }
+
+        function switchFromTo(rowId) {
+            const row = appState.rows.find(r => r.id === rowId);
+            if (!row) return;
+            const temp = row.from;
+            row.from = row.to;
+            row.to = temp;
+            refreshUI();
+            showToast('FROM ↔ TO SWITCHED');
+        }
+
+        function downloadExcelTemplate() {
+            const templateData = [
+                { Terminal: 'B1', From: 'J1', To: 'J1' },
+                { Terminal: '1234', From: '1', To: 'J1' },
+                { Terminal: '5678', From: '2', To: 'J1' },
+                { Terminal: '1234', From: 'J1', To: '3' }
+            ];
+            const ws = XLSX.utils.json_to_sheet(templateData);
+            ws['!cols'] = [{ wch: 28 }, { wch: 12 }, { wch: 12 }];
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Joint_Data');
+            XLSX.writeFile(wb, 'Joint_Drawing_Template.xlsx');
+            showToast('TEMPLATE EXCEL DOWNLOADED');
+        }
+
+        function handleExcelUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const jsonRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+                    if (!jsonRows || jsonRows.length === 0) {
+                        showToast('FILE EXCEL KOSONG');
+                        return;
+                    }
+
+                    const parsedRows = jsonRows.map(item => {
+                        const keys = Object.keys(item);
+                        const termKey = keys.find(k => k.trim().toLowerCase().includes('terminal')) || keys[0];
+                        const fromKey = keys.find(k => k.trim().toLowerCase() === 'from') || keys[1];
+                        const toKey = keys.find(k => k.trim().toLowerCase() === 'to') || keys[2];
+
+                        return {
+                            id: generateId(),
+                            terminal: String(item[termKey] ?? '').replace(/\\n/g, '\n').trim(),
+                            from: String(item[fromKey] ?? '').trim().toUpperCase(),
+                            to: String(item[toKey] ?? '').trim().toUpperCase()
+                        };
+                    }).filter(r => r.terminal || r.from || r.to);
+
+                    if (parsedRows.length === 0) {
+                        showToast('FORMAT KOLOM TIDAK SESUAI');
+                        return;
+                    }
+
+                    appState.rows = parsedRows;
+                    resetView();
+                    refreshUI();
+                    showToast(`IMPORTED ${parsedRows.length} ROWS FROM EXCEL`);
+                } catch (err) {
+                    console.error(err);
+                    showToast('GAGAL MEMBACA FILE EXCEL');
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function deleteRow(rowId) {
+            appState.rows = appState.rows.filter(r => r.id !== rowId);
+            if (appState.rows.length === 0) {
+                appState.rows.push({ id: generateId(), terminal: '', from: '', to: '' });
+            }
+            refreshUI();
+        }
+
+        function clearAllData() {
+            appState.rows = [
+                { id: generateId(), terminal: '', from: '', to: '' }
+            ];
+            resetView();
+            refreshUI();
+            setTimeout(() => {
+                const firstInput = document.querySelector('#cctTableBody .terminal-input');
+                if (firstInput) firstInput.focus();
+            }, 40);
+        }
+
+        function loadSampleDiagram() {
+            appState.rows = [
+                { id: generateId(), terminal: 'B-14\nES2000-3\nL=60\nCH/C:4.15~4.97', from: 'J43', to: 'J43' },
+                { id: generateId(), terminal: '1241418-4\n499 120\nAVXS 5 W', from: '4', to: 'J43' },
+                { id: generateId(), terminal: '504A 2310\nAEX 8f W', from: 'J43', to: 'J4' },
+                { id: generateId(), terminal: '1241418-4\n506 450\nAVXS 5 W', from: 'J43', to: '3' },
+                { id: generateId(), terminal: 'B-14\nES2000-3\nL=80\nCH/C:4.15~4.97', from: 'J4', to: 'J4' },
+                { id: generateId(), terminal: 'R8-6\n504 220\nAEX 8f W', from: '43A', to: 'J4' },
+                { id: generateId(), terminal: '235912-0\n512 390\nAV 5 W', from: 'J4', to: '47' },
+                { id: generateId(), terminal: '7116-3250\n595 405\nAV 8f W', from: 'J4', to: '56' },
+                { id: generateId(), terminal: 'B1\nES2000-2\nL=50', from: 'J1', to: 'J1' },
+                { id: generateId(), terminal: '1234-56\n101 250\nAVSS 0.5 R', from: '10', to: '20' },
+                { id: generateId(), terminal: '7890-12\n102 300\nAVSS 0.5 B', from: 'J1', to: '30' }
+            ];
+            resetView();
+            refreshUI();
+            showToast('SAMPLE LOADED (MULTI-BOX + MID-STRIP)');
+        }
+
+        function updateTitleBlockAndWatermark() {
+            const { jointsList } = parseTableModel();
+            const emptyCanvasHint = document.getElementById('emptyCanvasHint');
+            if (emptyCanvasHint) {
+                if (jointsList.length === 0) {
+                    emptyCanvasHint.classList.remove('hidden');
+                } else {
+                    emptyCanvasHint.classList.add('hidden');
+                }
+            }
+
+            document.getElementById('titleBlockSection').textContent =
+                jointsList.length > 0 ? jointsList.map(j => j.code).join(' / ') : '-';
+            document.getElementById('titleBlockTerm').textContent =
+                jointsList.length > 0 ? jointsList.map(j => j.terminal).join(' / ') : '-';
+        }
+
+        function refreshUI() {
+            renderTableRows();
+            updateTitleBlockAndWatermark();
+            renderDiagram();
+            lucide.createIcons();
+        }
+
+        function renderTableRows() {
+            const tbody = document.getElementById('cctTableBody');
+            tbody.innerHTML = '';
+
+            appState.rows.forEach((row, index) => {
+                const f = (row.from || '').trim().toUpperCase();
+                const t = (row.to || '').trim().toUpperCase();
+                const isCenter = f && f === t;
+
+                const tr = document.createElement('tr');
+                tr.dataset.rowId = row.id;
+                tr.className = `${isCenter ? 'bg-amber-50/80 border-l-4 border-l-amber-500' : 'hover:bg-slate-50'} transition align-middle group`;
+
+                tr.innerHTML = `
+                    <td class="p-1.5 border-r border-slate-300 align-middle">
+                        <div class="relative flex items-center">
+                            <textarea 
+                                rows="1"
+                                placeholder="${index === 0 ? 'B1 (atau No. Terminal)' : '1234'}"
+                                oninput="autoResizeTextarea(this); updateRow('${row.id}', 'terminal', this.value)"
+                                onkeydown="handleTerminalKeydown(event, this)"
+                                class="terminal-input w-full px-2 py-1 text-xs font-mono-tech bg-slate-50 border border-slate-300 focus:bg-white focus:border-slate-900 outline-none resize-none overflow-hidden leading-snug"
+                            >${escapeHtml(row.terminal)}</textarea>
+                            <span class="center-badge ${isCenter ? '' : 'hidden'} pointer-events-none absolute right-1.5 top-1 px-1 py-0.2 bg-slate-900 text-amber-400 font-mono-tech text-[8px] font-bold uppercase tracking-wider">
+                                JOINT
+                            </span>
+                        </div>
+                    </td>
+                    <td class="p-1.5 border-r border-slate-300 align-middle">
+                        <input type="text" 
+                            value="${escapeHtml(row.from)}" 
+                            placeholder="${index === 0 ? 'J1' : '1'}"
+                            oninput="updateRow('${row.id}', 'from', this.value)"
+                            onkeydown="handleFromKeydown(event, this)"
+                            class="from-input w-full px-1.5 py-1 text-xs font-bold font-mono-tech text-center bg-slate-50 border border-slate-300 focus:bg-white focus:border-slate-900 outline-none uppercase">
+                    </td>
+                    <td class="p-1 border-r border-slate-300 text-center align-middle">
+                        <button onclick="switchFromTo('${row.id}')" class="p-1 text-slate-500 hover:text-amber-600 hover:bg-slate-200 transition rounded-xs inline-flex items-center justify-center" title="Tukar From & To">
+                            <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </td>
+                    <td class="p-1.5 border-r border-slate-300 align-middle">
+                        <input type="text" 
+                            value="${escapeHtml(row.to)}" 
+                            placeholder="J1"
+                            oninput="updateRow('${row.id}', 'to', this.value)"
+                            onkeydown="handleToKeydown(event, this, ${index === appState.rows.length - 1})"
+                            class="to-input w-full px-1.5 py-1 text-xs font-bold font-mono-tech text-center bg-slate-50 border border-slate-300 focus:bg-white focus:border-slate-900 outline-none uppercase">
+                    </td>
+                    <td class="p-1.5 text-center align-middle">
+                        <button onclick="deleteRow('${row.id}')" class="p-1 text-slate-400 hover:text-rose-600 transition inline-flex items-center justify-center" title="Hapus">
+                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+
+                const ta = tr.querySelector('textarea');
+                if (ta) autoResizeTextarea(ta);
+            });
+        }
+
+        function autoResizeTextarea(el) {
+            el.style.height = 'auto';
+            el.style.height = el.scrollHeight + 'px';
+        }
+
+        function handleTerminalKeydown(event, el) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                const tr = el.closest('tr');
+                const fromInput = tr ? tr.querySelector('.from-input') : null;
+                if (fromInput) fromInput.focus();
+            }
+        }
+
+        function handleFromKeydown(event, el) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const tr = el.closest('tr');
+                const toInput = tr ? tr.querySelector('.to-input') : null;
+                if (toInput) toInput.focus();
+            }
+        }
+
+        function handleToKeydown(event, el, isLastRow) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                if (isLastRow) {
+                    addRow(true);
+                } else {
+                    const nextTr = el.closest('tr').nextElementSibling;
+                    const nextTerm = nextTr ? nextTr.querySelector('.terminal-input') : null;
+                    if (nextTerm) nextTerm.focus();
+                }
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        // ==========================================
+        // CANVAS SCHEMATIC ENGINE
+        // ==========================================
+        function resizeCanvas() {
+            const rect = canvasWrapper.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            renderDiagram();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        function changeZoom(delta) {
+            appState.zoom = Math.min(2.5, Math.max(0.4, +(appState.zoom + delta).toFixed(2)));
+            document.getElementById('zoomLevelLabel').textContent = Math.round(appState.zoom * 100) + '%';
+            renderDiagram();
+        }
+
+        function resetView() {
+            appState.zoom = 1.0;
+            appState.panX = 0;
+            appState.panY = 0;
+            const label = document.getElementById('zoomLevelLabel');
+            if (label) label.textContent = '100%';
+            renderDiagram();
+        }
+
+        canvasWrapper.addEventListener('mousedown', (e) => {
+            appState.isDragging = true;
+            appState.dragStartX = e.clientX - appState.panX;
+            appState.dragStartY = e.clientY - appState.panY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!appState.isDragging) return;
+            appState.panX = e.clientX - appState.dragStartX;
+            appState.panY = e.clientY - appState.dragStartY;
+            renderDiagram();
+        });
+
+        window.addEventListener('mouseup', () => {
+            appState.isDragging = false;
+        });
+
+        canvasWrapper.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.08 : -0.08;
+            changeZoom(delta);
+        }, { passive: false });
+
+        function renderDiagram(isExport = false) {
+            const dpr = window.devicePixelRatio || 1;
+            const width = canvas.width / dpr;
+            const height = canvas.height / dpr;
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+
+            // Background
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
+
+            // Subtle Grid
+            const showGrid = !isExport && document.getElementById('toggleGridCheckbox')?.checked;
+            if (showGrid) {
+                drawGrid(width, height);
+            }
+
+            const { jointsList, jointCodes, clusters } = parseTableModel();
+            if (jointsList.length === 0) {
+                ctx.restore();
+                return;
+            }
+
+            // Apply Camera Transform
+            ctx.translate(width / 2 + appState.panX, height / 2 + appState.panY);
+            ctx.scale(appState.zoom, appState.zoom);
+
+            const jointSpacingX = 460;
+            const clusterGapY = 56;
+            const showDoubleBox = clusters.length > 1;
+
+            // Measure each cluster's bounding box so multiple independent Joint Centers stack cleanly
+            const clusterLayouts = clusters.map(comp => {
+                const maxBranches = comp.reduce((maxB, j) => {
+                    const leftCount = j.incoming.length + j.midStrips.length;
+                    const rightCount = j.outgoing.length + j.midStrips.length;
+                    return Math.max(maxB, leftCount, rightCount, 1);
+                }, 1);
+
+                const innerHeight = Math.max(250, maxBranches * 115 + 90);
+                const innerWidth = (comp.length - 1) * jointSpacingX + 620;
+
+                return {
+                    comp,
+                    boxW: innerWidth,
+                    boxH: innerHeight
+                };
+            });
+
+            const totalStackH = clusterLayouts.reduce((sum, c) => sum + c.boxH, 0) +
+                Math.max(0, clusterLayouts.length - 1) * clusterGapY;
+
+            let currentTopY = -totalStackH / 2;
+
+            clusterLayouts.forEach(layout => {
+                const { comp, boxW, boxH } = layout;
+                const clusterCenterY = currentTopY + boxH / 2;
+
+                // Draw Double-Lined Border Box for each separate Joint Center group
+                if (showDoubleBox) {
+                    drawDoubleLineBox(
+                        -boxW / 2,
+                        currentTopY,
+                        boxW,
+                        boxH,
+                        comp.map(j => `${j.code} [${j.terminal}]`).join(' — ')
+                    );
+                }
+
+                const startX = -((comp.length - 1) * jointSpacingX) / 2;
+                const jointPositions = {};
+                comp.forEach((j, idx) => {
+                    jointPositions[j.code] = {
+                        x: startX + idx * jointSpacingX,
+                        y: clusterCenterY,
+                        joint: j
+                    };
+                });
+
+                const drawnBridges = new Set();
+
+                comp.forEach((joint, idx) => {
+                    const jCode = joint.code;
+                    const centerX = startX + idx * jointSpacingX;
+                    const centerY = clusterCenterY;
+
+                    // 1. Horizontal Bridge between two connected Joints
+                    joint.bridges.forEach(b => {
+                        const targetPos = jointPositions[b.to];
+                        if (!targetPos) return;
+                        const pairKey = `${jCode}->${b.to}`;
+                        if (drawnBridges.has(pairKey)) return;
+                        drawnBridges.add(pairKey);
+
+                        const x1 = centerX + 28;
+                        const x2 = targetPos.x - 28;
+                        const midX = (x1 + x2) / 2;
+
+                        ctx.beginPath();
+                        ctx.strokeStyle = '#0f172a';
+                        ctx.lineWidth = 1.6;
+                        ctx.moveTo(x1, centerY);
+                        ctx.lineTo(x2, targetPos.y);
+                        ctx.stroke();
+
+                        if (b.terminal) {
+                            const lines = b.terminal.split('\n');
+                            ctx.font = '500 12px "JetBrains Mono", monospace';
+                            ctx.fillStyle = '#0f172a';
+                            ctx.textAlign = 'center';
+                            ctx.fillText(lines[0], midX, centerY - 7);
+                            if (lines.length > 1) {
+                                ctx.fillText(lines.slice(1).join(' '), midX, centerY + 15);
+                            }
+                        }
+                    });
+
+                    // 2. Middle Stripping Circuits (Continuous wire from Left Point -> Joint Center -> Right Point)
+                    const midCount = joint.midStrips.length;
+                    joint.midStrips.forEach((mRow, mIdx) => {
+                        const offsetIdx = mIdx - (midCount - 1) / 2;
+                        const branchY = centerY - 85 - offsetIdx * 95;
+                        drawMiddleStripBranch(centerX, centerY, branchY, mRow);
+                    });
+
+                    // 3. Incoming Branches (Left -> Joint Center)
+                    const inSpacingY = 105;
+                    const inOffsetBase = midCount > 0 ? 55 : 0;
+                    const inStartY = centerY + inOffsetBase - ((joint.incoming.length - 1) * inSpacingY) / 2;
+                    joint.incoming.forEach((row, rIdx) => {
+                        let branchY = inStartY + rIdx * inSpacingY;
+                        if (joint.incoming.length === 1 && midCount === 0) branchY = centerY - 90;
+                        drawLeftBranch(centerX - 28, centerY, branchY, row, jointCodes);
+                    });
+
+                    // 4. Outgoing Branches (Joint Center -> Right)
+                    const outSpacingY = 110;
+                    const outOffsetBase = midCount > 0 ? 55 : 0;
+                    const outStartY = centerY + outOffsetBase - ((joint.outgoing.length - 1) * outSpacingY) / 2;
+                    joint.outgoing.forEach((row, rIdx) => {
+                        let branchY = outStartY + rIdx * outSpacingY;
+                        if (joint.outgoing.length === 1 && midCount === 0) branchY = centerY + 105;
+                        drawRightBranch(centerX + 28, centerY, branchY, row, jointCodes);
+                    });
+
+                    // 5. Center Joint Node
+                    drawJointNode(centerX, centerY, joint);
+                });
+
+                currentTopY += boxH + clusterGapY;
+            });
+
+            ctx.restore();
+        }
+
+        function drawDoubleLineBox(x, y, w, h, titleLabel) {
+            const gap = 4;
+
+            // Outer border
+            ctx.save();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(x, y, w, h);
+
+            // Inner double-line border
+            ctx.lineWidth = 1.0;
+            ctx.strokeRect(x + gap, y + gap, w - gap * 2, h - gap * 2);
+
+            // Section Header Tag on Top-Left of Double-Lined Box
+            if (titleLabel) {
+                ctx.font = '700 10px "JetBrains Mono", monospace';
+                const textW = ctx.measureText(titleLabel).width;
+                const tagW = textW + 16;
+                const tagH = 18;
+
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(x + gap, y + gap, tagW, tagH);
+
+                ctx.fillStyle = '#fbbf24';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(titleLabel, x + gap + 8, y + gap + tagH / 2 + 0.5);
+            }
+            ctx.restore();
+        }
+
+        function drawMiddleStripBranch(jointX, jointY, branchY, row) {
+            const leftKneeX = jointX - 85;
+            const leftEndX = leftKneeX - 95;
+            const rightKneeX = jointX + 85;
+            const rightEndX = rightKneeX + 95;
+
+            // Continuous through-wire passing through Joint Center
+            ctx.beginPath();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.8;
+            ctx.moveTo(leftEndX, branchY);
+            ctx.lineTo(leftKneeX, branchY);
+            ctx.lineTo(jointX, jointY);
+            ctx.lineTo(rightKneeX, branchY);
+            ctx.lineTo(rightEndX, branchY);
+            ctx.stroke();
+
+            // Left Point Circle
+            if (row.from) {
+                drawPointCircle(leftEndX + 14, branchY - 15, row.from);
+            }
+
+            // Right Point Circle
+            if (row.to) {
+                drawPointCircle(rightEndX - 14, branchY - 15, row.to);
+            }
+
+            // Wire Spec Text + [MID-STRIP] indicator
+            if (row.terminal) {
+                const lines = row.terminal.split('\n');
+                const textX = leftEndX - 16;
+                const totalHeight = (lines.length + 1) * 14;
+                const startTextY = branchY - totalHeight / 2 + 7;
+
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.fillStyle = '#b45309';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('[MID-STRIP]', textX, startTextY);
+
+                ctx.font = '500 12px "JetBrains Mono", monospace';
+                ctx.fillStyle = '#0f172a';
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, textX, startTextY + (i + 1) * 14);
+                });
+            }
+        }
+
+        function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
+            const kneeX = jointEdgeX - 65;
+            const endX = kneeX - 95;
+
+            ctx.beginPath();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.6;
+            ctx.moveTo(jointEdgeX, jointY);
+            ctx.lineTo(kneeX, branchY);
+            ctx.lineTo(endX, branchY);
+            ctx.stroke();
+
+            const pointLabel = (row.from && !jointCodes.has(row.from)) ? row.from : '';
+            if (pointLabel) {
+                drawPointCircle(endX + 14, branchY - 15, pointLabel);
+            }
+
+            if (row.terminal) {
+                const lines = row.terminal.split('\n');
+                const textX = endX - 18;
+                const totalHeight = lines.length * 15;
+                const startTextY = branchY - totalHeight / 2 + 7;
+
+                ctx.font = '500 12px "JetBrains Mono", monospace';
+                ctx.fillStyle = '#0f172a';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, textX, startTextY + i * 15);
+                });
+            }
+        }
+
+        function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
+            const kneeX = jointEdgeX + 65;
+            const endX = kneeX + 95;
+
+            ctx.beginPath();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.6;
+            ctx.moveTo(jointEdgeX, jointY);
+            ctx.lineTo(kneeX, branchY);
+            ctx.lineTo(endX, branchY);
+            ctx.stroke();
+
+            const pointLabel = (row.to && !jointCodes.has(row.to)) ? row.to : '';
+            if (pointLabel) {
+                drawPointCircle(endX - 14, branchY - 15, pointLabel);
+            }
+
+            if (row.terminal) {
+                const lines = row.terminal.split('\n');
+                const textX = endX + 18;
+                const totalHeight = lines.length * 15;
+                const startTextY = branchY - totalHeight / 2 + 7;
+
+                ctx.font = '500 12px "JetBrains Mono", monospace';
+                ctx.fillStyle = '#0f172a';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, textX, startTextY + i * 15);
+                });
+            }
+        }
+
+        function drawPointCircle(x, y, label) {
+            const radius = label.length > 2 ? 12 : 10;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#0f172a';
+            ctx.stroke();
+
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, x, y + 0.5);
+        }
+
+        function drawGrid(width, height) {
+            const minorStep = 20;
+            const majorStep = 100;
+
+            ctx.save();
+            // Minor Grid
+            ctx.strokeStyle = '#f1f5f9';
+            ctx.lineWidth = 1;
+            for (let x = 0; x <= width; x += minorStep) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= height; y += minorStep) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+            }
+
+            // Major Grid
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 1;
+            for (let x = 0; x <= width; x += majorStep) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= height; y += majorStep) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function drawJointNode(x, y, joint) {
+            const boxW = 56;
+            const boxH = 22;
+
+            ctx.save();
+
+            // Joint Circle Badge above box (e.g., J43, J4, J1)
+            const circleY = y - 24;
+            const radius = joint.code.length > 2 ? 13 : 11;
+            ctx.beginPath();
+            ctx.arc(x, circleY, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = '#0f172a';
+            ctx.stroke();
+
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(joint.code, x, circleY + 0.5);
+
+            // Joint Terminal Rectangle Box (e.g., B-14, B1)
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x - boxW / 2, y - boxH / 2, boxW, boxH);
+            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = '#0f172a';
+            ctx.strokeRect(x - boxW / 2, y - boxH / 2, boxW, boxH);
+
+            ctx.font = '700 11px "JetBrains Mono", monospace';
+            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(joint.terminal || 'B1', x, y + 0.5);
+
+            // Protection / Sleeve Spec below box (e.g., ES2000-3, L=60)
+            if (joint.spec) {
+                const specLines = joint.spec.split('\n');
+                ctx.font = '500 9.5px "JetBrains Mono", monospace';
+                ctx.fillStyle = '#334155';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                specLines.forEach((line, idx) => {
+                    ctx.fillText(line, x, y + boxH / 2 + 5 + idx * 12);
+                });
+            }
+
+            ctx.restore();
+        }
+
+        function exportCanvasPNG() {
+            const { jointsList } = parseTableModel();
+            if (jointsList.length === 0) {
+                showToast('CANVAS MASIH KOSONG');
+                return;
+            }
+            renderDiagram(true);
+            const link = document.createElement('a');
+            link.download = `Joint_${jointsList.map(j => j.code).join('_')}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            renderDiagram(false);
+            showToast('DWG EXPORTED (PNG)');
+        }
+
+        window.onload = function() {
+            resizeCanvas();
+            clearAllData();
+        };
+    </script>
+</body>
+</html>
