@@ -170,6 +170,11 @@
                         <button type="button" id="btnFindNext" class="btn-vp" title="Next Match (Enter)">↓</button>
                         <button type="button" id="btnFindClear" class="btn-vp" title="Clear Search (Esc)">×</button>
                     </div>
+                    <div class="comma-mode-switch" role="group" aria-label="Mode Joint Koma" title="Atur apakah beberapa J dengan koma (mis. J8,J9) digabung 1 section atau dipisah">
+                        <span class="comma-mode-label">J,J</span>
+                        <button type="button" id="btnCommaMerge" class="comma-mode-btn is-active">Gabung</button>
+                        <button type="button" id="btnCommaSplit" class="comma-mode-btn">Pisah</button>
+                    </div>
                     <div class="viewport-controls">
                         <button type="button" id="btnZoomOut" class="btn-vp" title="Zoom Out">−</button>
                         <span id="zoomLevelLabel" class="zoom-label font-mono-tech">100%</span>
@@ -197,28 +202,6 @@
                         </p>
                     </div>
                 </div>
-
-                <!-- Bottom-Right Engineering Title Block -->
-                <div class="title-block">
-                    <div class="title-block-header">
-                        <span>Wiring Harness DWG</span>
-                        <span class="font-mono-tech">1:1</span>
-                    </div>
-                    <div class="title-block-grid">
-                        <div class="title-block-cell title-block-cell-left">
-                            <span class="title-block-label">Joint No.</span>
-                            <strong id="titleBlockSection" class="title-block-value font-mono-tech">-</strong>
-                        </div>
-                        <div class="title-block-cell">
-                            <span class="title-block-label">Joint Term</span>
-                            <strong id="titleBlockTerm" class="title-block-value font-mono-tech">-</strong>
-                        </div>
-                    </div>
-                    <div class="title-block-footer">
-                        <span>Drag to pan · Scroll to zoom</span>
-                        <span class="font-mono-tech">mm</span>
-                    </div>
-                </div>
             </div>
 
             <div class="panel-footer viewport-footer">
@@ -227,6 +210,27 @@
             </div>
         </section>
     </main>
+
+    <!-- Export Filename Modal -->
+    <div id="exportModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+        <div class="mac-modal">
+            <div class="mac-modal-header">
+                <h2 id="exportModalTitle" class="mac-modal-title">Simpan File</h2>
+                <p id="exportModalSubtitle" class="mac-modal-subtitle">Tentukan nama file sebelum mengunduh</p>
+            </div>
+            <div class="mac-modal-body">
+                <label for="exportFilenameInput" class="mac-modal-label">Nama File</label>
+                <div class="mac-filename-field">
+                    <input type="text" id="exportFilenameInput" class="mac-modal-input" autocomplete="off" spellcheck="false" placeholder="Nama file...">
+                    <span id="exportFilenameExt" class="mac-filename-ext">.pdf</span>
+                </div>
+            </div>
+            <div class="mac-modal-actions">
+                <button type="button" id="btnCancelExportModal" class="btn-tool">Batal</button>
+                <button type="button" id="btnConfirmExportModal" class="btn-export">Unduh</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Toast Notification -->
     <div id="toastNotification" class="toast" role="status" aria-live="polite">
