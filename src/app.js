@@ -176,6 +176,38 @@ function splitEndpointTokens(val) {
         .filter(Boolean);
 }
 
+function isJointTerminalName(termName) {
+    const clean = String(termName || '').trim().toUpperCase();
+    if (!clean) return false;
+    const firstToken = clean.split(/[\s\n]+/)[0];
+    if (/^[BRPS]\b/i.test(firstToken) || /^[BRPS]\d/.test(firstToken) || /^(55|565)\d{3}/.test(firstToken)) {
+        return true;
+    }
+    return false;
+}
+
+function normalizeAndSwapJointTerminal(row) {
+    const f = String(row.from || '').trim().toUpperCase();
+    const t = String(row.to || '').trim().toUpperCase();
+    const tf = String(row.termF || '').trim();
+    const tr = String(row.termR || '').trim();
+
+    const fIsJoint = isJointCode(f);
+    const tIsJoint = isJointCode(t);
+
+    // If 'to' is a joint code but 'from' is a point, and termR is a joint terminal name while termF is not, swap endpoints
+    if (tIsJoint && !fIsJoint && isJointTerminalName(tr) && !isJointTerminalName(tf)) {
+        return {
+            ...row,
+            from: t,
+            to: f,
+            termF: tr,
+            termR: tf
+        };
+    }
+    return row;
+}
+
 function extractJointTermAndSpec(rawText) {
     const lines = String(rawText || '')
         .split('\n')
@@ -238,7 +270,8 @@ function parseTableModel() {
     }
 
     // Pass 1: Identify explicit Joint Centers (From === To) and collect wire rows
-    appState.rows.forEach((row) => {
+    appState.rows.forEach((rawRow) => {
+        const row = normalizeAndSwapJointTerminal(rawRow);
         const f = (row.from || '').trim().toUpperCase();
         const t = (row.to || '').trim().toUpperCase();
         const termF = (row.termF !== undefined ? row.termF : (row.terminal || '')).trim();
@@ -699,24 +732,28 @@ function loadSampleDiagram() {
     appState.selectedSectionCode = null;
     appState.selectedRowId = null;
     appState.rows = [
-        { id: generateId(), termF: 'B-14\nES2000-3\nL=60\nCH/C:4.15~4.97', from: 'J43', to: 'J43', termR: '', wireColor: '' },
-        { id: generateId(), termF: '1241418-4\n499 120\nAVXS 5 W', from: '4', to: 'J43', termR: 'B-14\nES2000-3\nL=60', wireColor: 'W' },
-        { id: generateId(), termF: 'B-14', from: 'J43', to: 'J4', termR: 'B-14', bridgeSpec: '504A 2310\nAEX 8f W-L', wireColor: 'W-L' },
-        { id: generateId(), termF: 'B-14', from: 'J43', to: '3', termR: '1241418-4\n506 450\nAVXS 5 W', wireColor: 'W' },
-        { id: generateId(), termF: 'B-14\nES2000-3\nL=80\nCH/C:4.15~4.97', from: 'J4', to: 'J4', termR: '', wireColor: '' },
-        { id: generateId(), termF: 'R8-6\n504 220\nAEX 8f B-W', from: '43A', to: 'J4', termR: 'B-14', wireColor: 'B-W' },
-        { id: generateId(), termF: 'B-14', from: 'J4', to: '47', termR: '235912-0\n512 390\nAV 5 L', wireColor: 'L' },
-        { id: generateId(), termF: 'B-14', from: 'J4', to: '56', termR: '7116-3250\n595 405\nAV 8f O', wireColor: 'O' },
-        { id: generateId(), termF: 'B1\nES2000-2\nL=50', from: 'J1', to: 'J1', termR: '', wireColor: '' },
-        { id: generateId(), termF: '1234-56\n101 1000\nAVSS 0.5 R\nJ=300/700', from: '10', to: '20', termR: '7890-12', wireColor: 'R' },
-        { id: generateId(), termF: 'B1', from: 'J1', to: '30', termR: '7890-12\n102 300\nAVSS 0.5 Lg', wireColor: 'Lg' },
-        { id: generateId(), termF: 'B2\nES2000-1\nL=45', from: 'J2', to: 'J2', termR: '', wireColor: '' },
+        // Section J1: Multi-branch mixed terminal & joint spec variations
+        { id: generateId(), termF: 'B1\nES2000-2\nL=50\nCH/C:3.20~3.80', from: 'J1', to: 'J1', termR: '', wireColor: '' },
+        { id: generateId(), termF: '7116-2873\n101 1250\nAESSX 0.75f W', from: '11', to: 'J1', termR: 'B1\nES2000-2 L=50', wireColor: 'W' },
+        { id: generateId(), termF: 'B1', from: 'J1', to: '14', termR: '1241396-1\n102 450\nAVSS 0.5 R-W', wireColor: 'R-W' },
+        { id: generateId(), termF: 'B1', from: 'J1', to: '22', termR: '7116-3250\n103 620\nAV 1.25 B-W', wireColor: 'B-W' },
+
+        // Section J2: Bridge connection with striped wire and mid-stripping
+        { id: generateId(), termF: 'B2\nES2000-1\nL=40', from: 'J2', to: 'J2', termR: '', wireColor: '' },
+        { id: generateId(), termF: 'B2', from: 'J2', to: 'J43', termR: 'B-14', bridgeSpec: '504A 2410\nAEX 8f W-L', wireColor: 'W-L' },
         { id: generateId(), termF: '4455-11\n201 180\nAVSS 0.85 Y', from: '5', to: 'J2', termR: 'B2', wireColor: 'Y' },
-        { id: generateId(), termF: 'B2', from: 'J2', to: '6', termR: '4455-12\n202 240\nAVSS 0.85 G', wireColor: 'G' }
+        { id: generateId(), termF: 'B2', from: 'J2', to: '18', termR: '7116-1467\n202 340\nAVSS 0.5 G-R', wireColor: 'G-R' },
+
+        // Section J4,J5: Comma-grouped multi-joint section with asymmetric branches
+        { id: generateId(), termF: 'B-5.5\nES2000-3\nL=75', from: 'J4', to: 'J4', termR: '', wireColor: '' },
+        { id: generateId(), termF: 'R8-6\n504 310\nAEX 8f B', from: '43A', to: 'J4', termR: 'B-5.5', wireColor: 'B' },
+        { id: generateId(), termF: 'B-5.5', from: 'J4', to: 'J5', termR: '565200\nES2000-2 L=40', bridgeSpec: 'J4-J5 Link\nAVSS 2 G', wireColor: 'G' },
+        { id: generateId(), termF: '565200\nES2000-2\nL=40', from: 'J5', to: 'J5', termR: '', wireColor: '' },
+        { id: generateId(), termF: '1241418-4\n506 480\nAVXS 3 O', from: '3', to: 'J5', termR: '565200', wireColor: 'O' }
     ];
     refreshUI();
     fitView();
-    showToast('SAMPLE LOADED (COLOR + JUSTIFIED BOXES)');
+    showToast('SAMPLE LOADED (ADVANCED VARIATIONS & STRIPED WIRES)');
 }
 
 // ==========================================
@@ -1068,8 +1105,8 @@ function handleExcelUpload(event) {
                 const rowCells = matrix[r];
                 if (!Array.isArray(rowCells)) continue;
 
-                const from = cleanCellStr(rowCells[fromIdx]).toUpperCase();
-                const to = cleanCellStr(rowCells[toIdx]).toUpperCase();
+                let from = cleanCellStr(rowCells[fromIdx]).toUpperCase();
+                let to = cleanCellStr(rowCells[toIdx]).toUpperCase();
                 const jDwg = jDwgIdx !== -1 ? cleanCellStr(rowCells[jDwgIdx]).toUpperCase() : '';
 
                 // Filter strictly by J-Dwg when the J-Dwg column exists
@@ -1080,6 +1117,13 @@ function handleExcelUpload(event) {
                 let termR = termRIdx !== -1 ? cleanCellStr(rowCells[termRIdx]) : '';
                 let wireColor = colorIdx !== -1 ? cleanCellStr(rowCells[colorIdx]) : '';
                 let bridgeSpec = '';
+
+                // Smart joint terminal detection & auto-swapping
+                const swapped = normalizeAndSwapJointTerminal({ from, to, termF, termR });
+                from = swapped.from;
+                to = swapped.to;
+                termF = swapped.termF;
+                termR = swapped.termR;
 
                 if (isPPCSFormat) {
                     const cct = cctIdx !== -1 ? cleanCellStr(rowCells[cctIdx]) : '';
@@ -3188,42 +3232,6 @@ function renderSingleClusterOffscreenCanvas(cluster, jointCodes, pageNum, totalP
             centerY: padTop + (layout.centerY - layout.boxY)
         };
         renderClusterToCanvas(centeredLayout, true, jointCodes, null);
-
-        // Engineering Title Block (Bottom-Right)
-        const secName = cluster.map((j) => j.code).join(' — ');
-        const termName = cluster.map((j) => j.terminal).join(' / ');
-        const tbW = Math.min(logicalW - 24, Math.max(300, Math.ceil(measureTextWidthPx(`SEC: ${secName}   TERM: ${termName}`, '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif')) + 44));
-        const tbH = 44;
-        const tbX = logicalW - 10 - tbW;
-        const tbY = logicalH - 10 - tbH;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(tbX, tbY, tbW, tbH);
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.6;
-        ctx.strokeRect(tbX, tbY, tbW, tbH);
-
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(tbX, tbY, tbW, 16);
-        ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#fbbf24';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`SECTION JOINT // PAGE ${pageNum}/${totalPages}`, tbX + 8, tbY + 8.5);
-
-        const midX = tbX + Math.round(tbW * 0.45);
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(midX, tbY + 16);
-        ctx.lineTo(midX, tbY + tbH);
-        ctx.stroke();
-
-        ctx.fillStyle = '#0f172a';
-        ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(`SEC: ${secName}`, tbX + 8, tbY + 30);
-        ctx.fillStyle = '#334155';
-        ctx.fillText(`TERM: ${termName}`, midX + 8, tbY + 30);
 
         ctx.restore();
     } finally {
