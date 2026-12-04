@@ -34,7 +34,10 @@ const appState = {
     swapRafId: null,
     isExporting: false,
     dwgName: '',
-    lastExportBaseName: ''
+    lastExportBaseName: '',
+    ppcsTemplate: null,
+    hoveredCctTarget: null,
+    cctHoverTargets: []
 };
 
 const ICON_SWITCH_SVG = '<svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>';
@@ -100,6 +103,19 @@ const THEME_CANVAS_PALETTES = {
             loopTag: '#7c3aed',
             midTag: '#0369a1',
             note: '#475569'
+        },
+        completed: {
+            boxOuterGlow: 'rgba(34, 197, 94, 0.24)',
+            boxBg: 'rgba(74, 222, 128, 0.50)',
+            boxBorder: '#15803d',
+            boxAccent: '#16a34a',
+            badgeHalo: 'rgba(22, 163, 74, 0.30)',
+            badgeFill: '#ffffff',
+            badgeStroke: '#15803d',
+            badgeCheck: '#15803d',
+            ghostFill: 'rgba(255, 255, 255, 0.78)',
+            ghostStroke: 'rgba(22, 163, 74, 0.45)',
+            ghostCheck: 'rgba(22, 163, 74, 0.55)'
         }
     },
     black: {
@@ -132,6 +148,19 @@ const THEME_CANVAS_PALETTES = {
             loopTag: '#c084fc',
             midTag: '#38bdf8',
             note: '#94a3b8'
+        },
+        completed: {
+            boxOuterGlow: 'rgba(74, 222, 128, 0.28)',
+            boxBg: 'rgba(22, 163, 74, 0.46)',
+            boxBorder: '#4ade80',
+            boxAccent: '#4ade80',
+            badgeHalo: 'rgba(74, 222, 128, 0.36)',
+            badgeFill: '#ffffff',
+            badgeStroke: '#16a34a',
+            badgeCheck: '#15803d',
+            ghostFill: 'rgba(255, 255, 255, 0.22)',
+            ghostStroke: 'rgba(74, 222, 128, 0.5)',
+            ghostCheck: 'rgba(74, 222, 128, 0.56)'
         }
     },
     green: {
@@ -164,6 +193,19 @@ const THEME_CANVAS_PALETTES = {
             loopTag: '#e9d5ff',
             midTag: '#67e8f9',
             note: '#a7f3d0'
+        },
+        completed: {
+            boxOuterGlow: 'rgba(163, 230, 53, 0.30)',
+            boxBg: 'rgba(134, 239, 172, 0.42)',
+            boxBorder: '#86efac',
+            boxAccent: '#bef264',
+            badgeHalo: 'rgba(134, 239, 172, 0.40)',
+            badgeFill: '#ffffff',
+            badgeStroke: '#15803d',
+            badgeCheck: '#15803d',
+            ghostFill: 'rgba(255, 255, 255, 0.24)',
+            ghostStroke: 'rgba(134, 239, 172, 0.58)',
+            ghostCheck: 'rgba(134, 239, 172, 0.65)'
         }
     },
     blueprint: {
@@ -196,6 +238,19 @@ const THEME_CANVAS_PALETTES = {
             loopTag: '#ddd6fe',
             midTag: '#67e8f9',
             note: '#bae6fd'
+        },
+        completed: {
+            boxOuterGlow: 'rgba(74, 222, 128, 0.30)',
+            boxBg: 'rgba(34, 197, 94, 0.48)',
+            boxBorder: '#4ade80',
+            boxAccent: '#86efac',
+            badgeHalo: 'rgba(74, 222, 128, 0.38)',
+            badgeFill: '#ffffff',
+            badgeStroke: '#15803d',
+            badgeCheck: '#15803d',
+            ghostFill: 'rgba(255, 255, 255, 0.24)',
+            ghostStroke: 'rgba(74, 222, 128, 0.55)',
+            ghostCheck: 'rgba(74, 222, 128, 0.62)'
         }
     }
 };
@@ -772,6 +827,7 @@ function parseTableModel() {
         const bridgeSpec = (row.bridgeSpec || '').trim();
         const jDwg = (row.jDwg || '').trim().toUpperCase();
         const meta = row.meta || null;
+        const completed = Boolean(row.completed);
 
         if (f && t && f === t) {
             if (isSelfLoopRow(row)) {
@@ -786,6 +842,7 @@ function parseTableModel() {
                     bridgeSpec: extractWireSpecLinesFromRow(row) || bridgeSpec,
                     jDwg,
                     meta,
+                    completed,
                     from: f,
                     to: t,
                     contextJoint: currentContextJointCode,
@@ -804,6 +861,7 @@ function parseTableModel() {
                 bridgeSpec: extractWireSpecLinesFromRow(row) || bridgeSpec,
                 jDwg,
                 meta,
+                completed,
                 from: f,
                 to: t,
                 contextJoint: currentContextJointCode,
@@ -1504,7 +1562,11 @@ function switchFromTo(rowId) {
             tubeF: row.meta.tubeR || [],
             tubeR: row.meta.tubeF || [],
             noteF: row.meta.noteR || [],
-            noteR: row.meta.noteF || []
+            noteR: row.meta.noteF || [],
+            dcF: row.meta.dcR || '',
+            dcR: row.meta.dcF || '',
+            markF: row.meta.markR || '',
+            markR: row.meta.markF || ''
         };
     }
 
@@ -1562,10 +1624,13 @@ function clearAllData(skipStorageReset = false) {
     appState.activeSwapAnim = null;
     appState.selectedSectionCode = null;
     appState.selectedRowId = null;
+    appState.hoveredCctTarget = null;
+    appState.cctHoverTargets = [];
+    appState.ppcsTemplate = null;
     appState.collapsedGroups.clear();
     setDwgName('', false);
     appState.rows = [
-        { id: generateId(), termF: '', from: '', to: '', termR: '', wireColor: '' }
+        { id: generateId(), termF: '', from: '', to: '', termR: '', wireColor: '', completed: false }
     ];
     resetView();
     refreshUI();
@@ -1944,7 +2009,10 @@ function detectHeaderlessPpcsLayout(matrix) {
 
     const maxCols = sampleRows.reduce((m, r) => Math.max(m, r.length), 0);
     return {
+        headerRowIdx: -1,
         startRowIdx: 0,
+        noIdx: bestFromIdx >= 2 ? bestFromIdx - 2 : -1,
+        assyNoIdx: bestFromIdx >= 1 ? bestFromIdx - 1 : -1,
         fromIdx: bestFromIdx,
         toIdx: bestFromIdx + 1,
         cctIdx: bestFromIdx + 2 < maxCols ? bestFromIdx + 2 : -1,
@@ -1953,19 +2021,28 @@ function detectHeaderlessPpcsLayout(matrix) {
         colorIdx: bestFromIdx + 5 < maxCols ? bestFromIdx + 5 : -1,
         wireIdx: bestFromIdx + 6 < maxCols ? bestFromIdx + 6 : -1,
         lenIdx: bestFromIdx + 7 < maxCols ? bestFromIdx + 7 : -1,
+        baseIdx: bestFromIdx + 8 < maxCols ? bestFromIdx + 8 : -1,
         jDwgIdx: bestFromIdx + 9 < maxCols ? bestFromIdx + 9 : -1,
+        sDwgIdx: bestFromIdx + 10 < maxCols ? bestFromIdx + 10 : -1,
+        wireShieldIdx: bestFromIdx + 11 < maxCols ? bestFromIdx + 11 : -1,
+        hDwgIdx: bestFromIdx + 12 < maxCols ? bestFromIdx + 12 : -1,
+        twistIdx: bestFromIdx + 13 < maxCols ? bestFromIdx + 13 : -1,
         termFIdx: bestFromIdx + 14 < maxCols ? bestFromIdx + 14 : -1,
         noteFIdx: bestFromIdx + 15 < maxCols ? bestFromIdx + 15 : -1,
+        dcFIdx: bestFromIdx + 16 < maxCols ? bestFromIdx + 16 : -1,
         accF1Idx: bestFromIdx + 17 < maxCols ? bestFromIdx + 17 : -1,
         accF2Idx: bestFromIdx + 18 < maxCols ? bestFromIdx + 18 : -1,
         tubeFIdx: bestFromIdx + 19 < maxCols ? bestFromIdx + 19 : -1,
         tubeF2Idx: -1,
+        markFIdx: bestFromIdx + 20 < maxCols ? bestFromIdx + 20 : -1,
         termRIdx: bestFromIdx + 21 < maxCols ? bestFromIdx + 21 : -1,
         noteRIdx: bestFromIdx + 22 < maxCols ? bestFromIdx + 22 : -1,
+        dcRIdx: bestFromIdx + 23 < maxCols ? bestFromIdx + 23 : -1,
         accR1Idx: bestFromIdx + 24 < maxCols ? bestFromIdx + 24 : -1,
         accR2Idx: bestFromIdx + 25 < maxCols ? bestFromIdx + 25 : -1,
         tubeRIdx: bestFromIdx + 26 < maxCols ? bestFromIdx + 26 : -1,
         tubeR2Idx: -1,
+        markRIdx: bestFromIdx + 27 < maxCols ? bestFromIdx + 27 : -1,
         legacyTermIdx: -1,
         isPPCSFormat: true,
         formatLabel: 'PPCS'
@@ -2108,10 +2185,18 @@ function findSpreadsheetLayout(matrix, allowHeaderlessFallback = false) {
             const isPPCSFormat = cctIdx !== -1 || wireIdx !== -1 || lenIdx !== -1;
 
             return {
+                headerRowIdx: r,
                 startRowIdx: r + 1,
+                noIdx: findCol(['NO', 'NO.']),
+                assyNoIdx: findCol(['ASSY NO', 'ASSY_NO', 'ASSY']),
                 fromIdx: tempMap['FROM'],
                 toIdx: tempMap['TO'],
+                baseIdx: findCol(['BASE']),
                 jDwgIdx: findCol(['J-DWG', 'JDWG', 'J DWG', 'J_DWG']),
+                sDwgIdx: findCol(['S-DWG', 'SDWG', 'S DWG']),
+                wireShieldIdx: findCol(['WIRE SHIELD', 'WIRESHIELD', 'SHIELD']),
+                hDwgIdx: findCol(['H-DWG', 'HDWG', 'H DWG']),
+                twistIdx: findCol(['TWIST']),
                 termFIdx,
                 termRIdx,
                 legacyTermIdx: legacyTermKey ? tempMap[legacyTermKey] : -1,
@@ -2131,6 +2216,10 @@ function findSpreadsheetLayout(matrix, allowHeaderlessFallback = false) {
                 accR2Idx: findCol(['ACC-R2', 'ACCR2', 'ACC R2']),
                 noteFIdx: findCol(['NOTE-F', 'NOTE F']),
                 noteRIdx: findCol(['NOTE-R', 'NOTE R', 'NOTE-P']),
+                dcFIdx: findCol(['DC-F', 'DC F']),
+                dcRIdx: findCol(['DC-R', 'DC R', 'DC-P']),
+                markFIdx: findCol(['MARK-F', 'MARK F']),
+                markRIdx: findCol(['MARK-R', 'MARK R', 'MARK-P']),
                 isPPCSFormat,
                 formatLabel: isPPCSFormat ? 'PPCS' : 'EXCEL'
             };
@@ -2146,9 +2235,16 @@ function findSpreadsheetLayout(matrix, allowHeaderlessFallback = false) {
 function parseSpreadsheetSingleRow(rowCells, layout) {
     if (!Array.isArray(rowCells)) return null;
     const {
+        noIdx = -1,
+        assyNoIdx = -1,
         fromIdx,
         toIdx,
+        baseIdx = -1,
         jDwgIdx,
+        sDwgIdx = -1,
+        wireShieldIdx = -1,
+        hDwgIdx = -1,
+        twistIdx = -1,
         termFIdx,
         termRIdx,
         legacyTermIdx,
@@ -2168,6 +2264,10 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
         accR2Idx = -1,
         noteFIdx,
         noteRIdx,
+        dcFIdx = -1,
+        dcRIdx = -1,
+        markFIdx = -1,
+        markRIdx = -1,
         isPPCSFormat
     } = layout;
 
@@ -2203,6 +2303,13 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
     }
 
     if (isPPCSFormat) {
+        const noVal = noIdx !== -1 ? cleanCellStr(rowCells[noIdx]) : '';
+        const assyNo = assyNoIdx !== -1 ? cleanCellStr(rowCells[assyNoIdx]) : '';
+        const baseVal = baseIdx !== -1 ? cleanCellStr(rowCells[baseIdx]) : '';
+        const sDwg = sDwgIdx !== -1 ? cleanCellStr(rowCells[sDwgIdx]) : '';
+        const wireShield = wireShieldIdx !== -1 ? cleanCellStr(rowCells[wireShieldIdx]) : '';
+        const hDwg = hDwgIdx !== -1 ? cleanCellStr(rowCells[hDwgIdx]) : '';
+        const twist = twistIdx !== -1 ? cleanCellStr(rowCells[twistIdx]) : '';
         const cct = cctIdx !== -1 ? cleanCellStr(rowCells[cctIdx]) : '';
         const cLen = lenIdx !== -1 ? cleanCellStr(rowCells[lenIdx]) : '';
         let kind = kindIdx !== -1 ? cleanCellStr(rowCells[kindIdx]) : '';
@@ -2233,6 +2340,10 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
         let tubeR2 = tubeR2Idx !== -1 ? cleanCellStr(rowCells[tubeR2Idx]) : '';
         let noteF = noteFIdx !== -1 ? cleanCellStr(rowCells[noteFIdx]) : '';
         let noteR = noteRIdx !== -1 ? cleanCellStr(rowCells[noteRIdx]) : '';
+        let dcF = dcFIdx !== -1 ? cleanCellStr(rowCells[dcFIdx]) : '';
+        let dcR = dcRIdx !== -1 ? cleanCellStr(rowCells[dcRIdx]) : '';
+        let markF = markFIdx !== -1 ? cleanCellStr(rowCells[markFIdx]) : '';
+        let markR = markRIdx !== -1 ? cleanCellStr(rowCells[markRIdx]) : '';
 
         if (swapTermSides) {
             [accF1, accR1] = [accR1, accF1];
@@ -2240,6 +2351,8 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
             [tubeF, tubeR] = [tubeR, tubeF];
             [tubeF2, tubeR2] = [tubeR2, tubeF2];
             [noteF, noteR] = [noteR, noteF];
+            [dcF, dcR] = [dcR, dcF];
+            [markF, markR] = [markR, markF];
         }
 
         const cctLenLine = [cct, cLen].filter(Boolean).join(' ');
@@ -2277,19 +2390,30 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
         termR = rParts.join('\n');
 
         rowMeta = {
+            no: noVal,
+            assyNo,
             cct,
             len: cLen,
             kind,
             size,
             color: wireColor,
+            base: baseVal,
+            sDwg,
+            wireShield,
+            hDwg,
+            twist,
             termF: origTermF ? origTermF.split('\n').map((s) => s.trim()).filter(Boolean) : [],
             accF: fAccs,
             tubeF: fTubes,
             noteF: fNotes,
+            dcF,
+            markF,
             termR: origTermR ? origTermR.split('\n').map((s) => s.trim()).filter(Boolean) : [],
             accR: rAccs,
             tubeR: rTubes,
-            noteR: rNotes
+            noteR: rNotes,
+            dcR,
+            markR
         };
     } else if (termFIdx === -1 && termRIdx === -1 && legacyTermIdx !== -1) {
         const legacyVal = cleanCellStr(rowCells[legacyTermIdx]);
@@ -2311,7 +2435,8 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
         wireColor,
         bridgeSpec,
         jDwg: effectiveJDwg,
-        meta: rowMeta
+        meta: rowMeta,
+        completed: false
     };
 }
 
@@ -2346,6 +2471,21 @@ async function parseSpreadsheetMatrixToRows(matrix, options = {}) {
     };
 }
 
+function extractPpcsTemplateFromMatrix(matrix, layout, sheetName = 'PPCS') {
+    if (!layout || layout.headerRowIdx === undefined || layout.headerRowIdx < 0) return null;
+    const rawHeaders = Array.isArray(matrix[layout.headerRowIdx]) ? matrix[layout.headerRowIdx] : [];
+    const headers = rawHeaders.map((c) => String(c ?? '').trim());
+    if (headers.length < 6) return null;
+    const bannerRows = matrix.slice(0, layout.headerRowIdx).map((r) =>
+        Array.isArray(r) ? r.map((c) => (c === undefined || c === null ? '' : String(c))) : []
+    );
+    return {
+        sheetName: String(sheetName || 'PPCS').trim() || 'PPCS',
+        bannerRows,
+        headers
+    };
+}
+
 async function parseAndStreamMatrixIncrementally(matrix, jobId, sourceLabel = '') {
     const layout = findSpreadsheetLayout(matrix, false);
     if (!layout) {
@@ -2354,12 +2494,15 @@ async function parseAndStreamMatrixIncrementally(matrix, jobId, sourceLabel = ''
         return;
     }
 
+    appState.ppcsTemplate = extractPpcsTemplateFromMatrix(matrix, layout, 'PPCS');
+
     const totalMatrixRows = Math.max(1, matrix.length - layout.startRowIdx);
     const batchMatrixSize = Math.max(18, Math.min(45, Math.ceil(totalMatrixRows / 14)));
 
     appState.rows = [];
     appState.selectedSectionCode = null;
     appState.selectedRowId = null;
+    appState.hoveredCctTarget = null;
     appState.collapsedGroups.clear();
 
     let totalParsedCount = 0;
@@ -2457,6 +2600,9 @@ async function readAndStreamWorksheetIncrementally(worksheet, sheetLabel, jobId)
         return;
     }
 
+    const rawSheetTitle = String(sheetLabel || 'PPCS').replace(/^Sheet:\s*/i, '').trim() || 'PPCS';
+    appState.ppcsTemplate = extractPpcsTemplateFromMatrix(headerMatrix, layout, rawSheetTitle);
+
     const firstDataAbsRow = fullRange.s.r + layout.startRowIdx;
     const totalExcelRows = Math.max(1, fullRange.e.r - firstDataAbsRow + 1);
     const chunkHeight = Math.max(24, Math.min(60, Math.ceil(totalExcelRows / 14)));
@@ -2464,6 +2610,7 @@ async function readAndStreamWorksheetIncrementally(worksheet, sheetLabel, jobId)
     appState.rows = [];
     appState.selectedSectionCode = null;
     appState.selectedRowId = null;
+    appState.hoveredCctTarget = null;
     appState.collapsedGroups.clear();
 
     let totalParsedCount = 0;
@@ -2535,21 +2682,31 @@ async function readAndStreamWorksheetIncrementally(worksheet, sheetLabel, jobId)
 function handleExcelUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
+    const isEjdFile = /\.ejd$/i.test(file.name || '');
     const isCsvFile = /\.csv$/i.test(file.name || '');
-    if (!isCsvFile && typeof XLSX === 'undefined') return;
+    if (!isCsvFile && !isEjdFile && typeof XLSX === 'undefined') return;
 
     const importedDwgName = extractBaseNameFromFilename(file.name);
     const jobId = ++appState.importJobId;
-    showImportProgressModal('Membaca File Import', `Membuka ${file.name}...`, 'Page 0 / ?', 4);
+    showImportProgressModal(
+        isEjdFile ? 'Membuka File .ejd' : 'Membaca File Import',
+        `Membuka ${file.name}...`,
+        isEjdFile ? 'Mengurai proyek...' : 'Page 0 / ?',
+        8
+    );
 
     const reader = new FileReader();
     reader.onload = async function (e) {
         try {
-            updateImportProgressModal('Membaca data file...', 'Menyiapkan parser...', 10);
+            updateImportProgressModal('Membaca data file...', 'Menyiapkan parser...', 14);
             await yieldToMain(10);
             if (jobId !== appState.importJobId) return;
 
-            if (isCsvFile && typeof e.target.result === 'string') {
+            if (isEjdFile) {
+                const bytes = new Uint8Array(e.target.result);
+                await importEjdFileBytes(bytes, file.name, importedDwgName);
+                hideImportProgressModal();
+            } else if (isCsvFile && typeof e.target.result === 'string') {
                 const matrix = await parseCsvToMatrixChunked(e.target.result, jobId, (pct) => {
                     if (jobId !== appState.importJobId) return;
                     updateImportProgressModal('Membaca struktur CSV...', 'Membaca baris...', 10 + Math.round(pct * 28));
@@ -2593,7 +2750,7 @@ function handleExcelUpload(event) {
         } catch (err) {
             console.error(err);
             hideImportProgressModal();
-            showToast('GAGAL MEMBACA FILE EXCEL / CSV');
+            showToast(isEjdFile ? 'GAGAL MEMBACA FILE .EJD' : 'GAGAL MEMBACA FILE EXCEL / CSV');
         } finally {
             event.target.value = '';
         }
@@ -2672,12 +2829,26 @@ async function handleTablePaste(event) {
 // ==========================================
 // TABLE RENDERING & KEYBOARD NAVIGATION
 // ==========================================
+function updateClearMarksUI() {
+    const count = (appState.rows || []).filter((r) => Boolean(r?.completed)).length;
+    const btn = document.getElementById('btnClearMarks');
+    const label = document.getElementById('clearMarksLabel');
+    if (btn) {
+        btn.classList.toggle('has-marks', count > 0);
+        btn.setAttribute('aria-label', count > 0 ? `Hapus ${count} tanda checklist complete` : 'Hapus semua tanda checklist complete');
+    }
+    if (label) {
+        label.textContent = count > 0 ? `Clear Marks (${count})` : 'Clear Marks';
+    }
+}
+
 function updateTitleBlockAndWatermark() {
     const { jointsList } = parseTableModel();
     const emptyCanvasHint = document.getElementById('emptyCanvasHint');
     if (emptyCanvasHint) {
         emptyCanvasHint.classList.toggle('hidden', jointsList.length > 0);
     }
+    updateClearMarksUI();
 }
 
 function refreshUI() {
@@ -2778,6 +2949,10 @@ function createGroupHeaderRowEl(group, isCollapsed, animateIn = false) {
     const headerTr = document.createElement('tr');
     headerTr.className = animateIn ? 'group-header-row is-streaming-in' : 'group-header-row';
     headerTr.dataset.groupCode = group.code;
+    const doneInGroup = group.rows.filter((r) => Boolean(r?.completed)).length;
+    const countLabel = doneInGroup > 0
+        ? `${group.rows.length} CCT · ✓ ${doneInGroup}`
+        : `${group.rows.length} CCT`;
     headerTr.innerHTML = `
         <td colspan="8">
             <div class="group-header-inner">
@@ -2787,7 +2962,7 @@ function createGroupHeaderRowEl(group, isCollapsed, animateIn = false) {
                         <span class="group-badge">${escapeHtml(group.code)}</span>
                     </button>
                     <span class="group-term-label font-mono-tech">${escapeHtml(group.terminal)}</span>
-                    <span class="group-count-pill">${group.rows.length} CCT</span>
+                    <span class="group-count-pill">${countLabel}</span>
                 </div>
                 <div class="group-header-actions">
                     ${group.code !== 'UNASSIGNED' ? `<button type="button" class="btn-group-mini" data-group-locate="${escapeHtml(group.primaryCode)}" title="Fokus ke ${escapeHtml(group.code)} di Canvas">LOCATE</button>` : ''}
@@ -2808,10 +2983,15 @@ function createDataRowEl(row, idxInGroup, group, jointCodes, isLastRow, animateI
     if (kind === 'center') tr.classList.add('row-center');
     if (kind === 'midstrip') tr.classList.add('row-midstrip');
     if (kind === 'loop') tr.classList.add('row-loop');
+    if (row.completed) tr.classList.add('is-cct-completed');
     if (animateIn) tr.classList.add('is-streaming-in');
 
+    const rowNumInner = row.completed
+        ? '<span class="cct-done-check" title="Complete">✓</span>'
+        : String(idxInGroup + 1);
+
     tr.innerHTML = `
-        <td class="td-row-num" title="Klik untuk highlight baris di canvas">${idxInGroup + 1}</td>
+        <td class="td-row-num" data-row-index="${idxInGroup + 1}" title="Klik untuk highlight baris di canvas (Klik kanan di canvas untuk tandai complete)">${rowNumInner}</td>
         <td>
             <div class="terminal-cell-inner">
                 <textarea
@@ -3300,7 +3480,7 @@ function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false
     });
 
     const specW = joint.spec ? measureTextWidthPx(joint.spec, '500 9.5px "Inter", -apple-system, BlinkMacSystemFont, sans-serif') / 2 + 12 : 0;
-    const borderPadX = 32;
+    const borderPadX = 42;
     const reqLeft = Math.max(maxInExtent, maxMidLeftExtent, halfBoxW + 74, specW) + borderPadX;
     const reqRight = Math.max(maxOutExtent, maxMidRightExtent, halfBoxW + 74, specW) + borderPadX;
 
@@ -3695,7 +3875,7 @@ function buildClusterGridLayout(clusters) {
             });
         });
 
-        const borderPadX = 32;
+        const borderPadX = 42;
         const sharedInItems = sharedIn.map((sw) => getBranchItemMetrics(sw.row, 'termF'));
         const sharedOutItems = sharedOut.map((sw) => getBranchItemMetrics(sw.row, 'termR'));
         const sharedInSpanH = sharedInItems.reduce((s, it) => s + it.halfH * 2 + 14, 0);
@@ -3959,7 +4139,7 @@ function buildClusterGridLayout(clusters) {
     return { positioned };
 }
 
-function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearchable, collectHit) {
+function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearchable, collectHit, collectCctHover = null) {
     const {
         comp,
         colMetrics,
@@ -3975,6 +4155,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         centerY
     } = layout;
 
+    const isExport = !collectHit && !collectCctHover;
     const sectionCode = comp.sectionLabel || comp.map((j) => j.code).join(',');
     const titleLabel = comp.map((j) => `${j.code} [${j.terminal}]`).join(' — ');
 
@@ -4025,15 +4206,40 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
         const bridgeText = route.bridgeText;
         if (bridgeText) {
-            const tokenLines = tokenizeCanvasLines(bridgeText.split('\n'), b, { side: 'bridge' });
+            const lines = bridgeText.split('\n');
+            const tokenLines = tokenizeCanvasLines(lines, b, { side: 'bridge' });
             const align = route.labelAlign || 'center';
-            if (tokenLines.length > 0) {
-                drawColoredTextTokensLine(tokenLines[0], midX, midY - 11, align, 12, pal, '500');
-            }
-            if (tokenLines.length > 1) {
-                const combinedRest = tokenLines.slice(1).flat();
-                drawColoredTextTokensLine(combinedRest, midX, midY + 11, align, 12, pal, '500');
-            }
+            const branchFont = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+            const l1W = tokenLines.length > 0 ? measureTextWidthPx(lines[0], branchFont) : 0;
+            const l2W = lines.length > 1 ? measureTextWidthPx(lines.slice(1).join(' '), branchFont) : 0;
+            const boxW = Math.max(32, l1W, l2W) + 10;
+            const boxX = align === 'left' ? (midX - 5) : (midX - boxW / 2);
+            const hasLine2 = tokenLines.length > 1;
+            const boxY = midY - 20;
+            const boxH = hasLine2 ? 40 : 20;
+            const fromCol = jointPositions[route.fromCode]?.colIdx ?? 0;
+            const toCol = jointPositions[route.toCode]?.colIdx ?? 0;
+            const bridgeSide = fromCol <= toCol ? 'bridge-left' : 'bridge-right';
+
+            renderCctLabelWithCompletion({
+                row: b,
+                side: bridgeSide,
+                boxX,
+                boxY,
+                boxW,
+                boxH,
+                isExport,
+                collectCctHover,
+                drawContentFn: () => {
+                    if (tokenLines.length > 0) {
+                        drawColoredTextTokensLine(tokenLines[0], midX, midY - 11, align, 12, pal, '500');
+                    }
+                    if (tokenLines.length > 1) {
+                        const combinedRest = tokenLines.slice(1).flat();
+                        drawColoredTextTokensLine(combinedRest, midX, midY + 11, align, 12, pal, '500');
+                    }
+                }
+            });
         }
 
         if (collectSearchable) {
@@ -4092,7 +4298,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
             joint.midStrips.forEach((mRow, mIdx) => {
                 const branchY = jY + jm.midRelYs[mIdx];
-                drawMiddleStripBranch(centerX, branchY, mRow, mIdx === 0, jm.jointBoxW);
+                drawMiddleStripBranch(centerX, branchY, mRow, mIdx === 0, jm.jointBoxW, collectCctHover, isExport);
 
                 const spans = getMidStripVisualSpans(mRow);
                 if (collectSearchable) {
@@ -4149,7 +4355,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         // 3. Incoming Branches (Left -> Joint Center)
         joint.incoming.forEach((row, rIdx) => {
             const branchY = jY + jm.inRelYs[rIdx];
-            drawLeftBranch(centerX - halfBoxW, jY, branchY, row, jointCodes);
+            drawLeftBranch(centerX - halfBoxW, jY, branchY, row, jointCodes, collectCctHover, isExport);
 
             const txtW = measureTextWidthPx(row.termF, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
@@ -4187,7 +4393,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         // 4. Outgoing Branches (Joint Center -> Right)
         joint.outgoing.forEach((row, rIdx) => {
             const branchY = jY + jm.outRelYs[rIdx];
-            drawRightBranch(centerX + halfBoxW, jY, branchY, row, jointCodes);
+            drawRightBranch(centerX + halfBoxW, jY, branchY, row, jointCodes, collectCctHover, isExport);
 
             const txtW = measureTextWidthPx(row.termR, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
@@ -4227,7 +4433,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const loopY = jY + (jm.loopRelYs?.[lIdx] || 0);
             const side = jm.loopSide || 'right';
             const edgeX = side === 'left' ? (centerX - halfBoxW) : (centerX + halfBoxW);
-            const geom = drawSelfLoopBranch(edgeX, jY, loopY, loopRow, side);
+            const geom = drawSelfLoopBranch(edgeX, jY, loopY, loopRow, side, collectCctHover, isExport);
 
             const txtW = measureTextWidthPx(loopRow.loopSpec || 'LOOP', '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             const labelAnchorX = geom.tipX + geom.dir * (geom.loopR + 14);
@@ -4323,7 +4529,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const kneeX = minEdgeX - 72;
             const endX = minEdgeX - 168;
 
-            drawSharedLeftBranch(targets, kneeX, endX, branchY, sw.row, jointCodes);
+            drawSharedLeftBranch(targets, kneeX, endX, branchY, sw.row, jointCodes, collectCctHover, isExport);
 
             const txtW = measureTextWidthPx(sw.row.termF, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
@@ -4382,7 +4588,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const kneeX = maxEdgeX + 72;
             const endX = maxEdgeX + 168;
 
-            drawSharedRightBranch(sources, kneeX, endX, branchY, sw.row, jointCodes);
+            drawSharedRightBranch(sources, kneeX, endX, branchY, sw.row, jointCodes, collectCctHover, isExport);
 
             const txtW = measureTextWidthPx(sw.row.termR, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
@@ -4547,6 +4753,7 @@ function renderDiagram(isExport = false) {
     if (jointsList.length === 0) {
         appState.findMatches = [];
         appState.hitTargets = [];
+        appState.cctHoverTargets = [];
         updateFindCounterUI();
         ctx.restore();
         return;
@@ -4559,6 +4766,7 @@ function renderDiagram(isExport = false) {
     const showDoubleBox = clusters.length > 1;
     const searchableItems = [];
     const hitTargets = [];
+    const cctHoverTargets = [];
 
     positioned.forEach((layout) => {
         renderClusterToCanvas(
@@ -4566,12 +4774,14 @@ function renderDiagram(isExport = false) {
             showDoubleBox,
             jointCodes,
             !isExport ? (item) => searchableItems.push(item) : null,
-            !isExport ? (hit) => hitTargets.push(hit) : null
+            !isExport ? (hit) => hitTargets.push(hit) : null,
+            !isExport ? (hoverItem) => cctHoverTargets.push(hoverItem) : null
         );
     });
 
     if (!isExport) {
         appState.hitTargets = hitTargets;
+        appState.cctHoverTargets = cctHoverTargets;
         drawCanvasSelectionOverlay(positioned, hitTargets);
 
         const q = (appState.findQuery || '').trim().toLowerCase();
@@ -4591,6 +4801,160 @@ function renderDiagram(isExport = false) {
     }
 
     ctx.restore();
+}
+
+function drawRoundedRectPath(x, y, w, h, r = 5) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+}
+
+function drawCompletedCctBackdrop(x, y, w, h, badgeSide = 'right') {
+    const pal = getCanvasThemePalette();
+    const comp = pal.completed || THEME_CANVAS_PALETTES.white.completed;
+    const bx = x - 3.5;
+    const by = y - 2;
+    const bw = w + 7;
+    const bh = h + 4;
+
+    ctx.save();
+    // Soft outer halo so marked CCT immediately pops on canvas
+    if (comp.boxOuterGlow) {
+        drawRoundedRectPath(bx - 3.5, by - 3.5, bw + 7, bh + 7, 8);
+        ctx.fillStyle = comp.boxOuterGlow;
+        ctx.fill();
+    }
+
+    // Vibrant green highlighter box UNDER label text
+    drawRoundedRectPath(bx, by, bw, bh, 5.5);
+    ctx.fillStyle = comp.boxBg;
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = comp.boxBorder;
+    ctx.stroke();
+
+    // Accent strip along outer edge for quick scanning
+    if (comp.boxAccent) {
+        const stripW = 3.5;
+        const stripX = badgeSide === 'left' ? bx + 1.5 : (bx + bw - stripW - 1.5);
+        drawRoundedRectPath(stripX, by + 2.5, stripW, Math.max(4, bh - 5), 2);
+        ctx.fillStyle = comp.boxAccent;
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+function drawCctCheckBadge(cx, cy, radius = 10.5, isCompleted = false, overBadge = false) {
+    const pal = getCanvasThemePalette();
+    const comp = pal.completed || THEME_CANVAS_PALETTES.white.completed;
+    ctx.save();
+
+    if (isCompleted) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + (overBadge ? 4.5 : 3), 0, Math.PI * 2);
+        ctx.fillStyle = comp.badgeHalo || 'rgba(22, 163, 74, 0.30)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = comp.badgeFill;
+        ctx.fill();
+        ctx.lineWidth = overBadge ? 2.8 : 2.4;
+        ctx.strokeStyle = comp.badgeStroke;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(cx - radius * 0.44, cy + radius * 0.04);
+        ctx.lineTo(cx - radius * 0.08, cy + radius * 0.40);
+        ctx.lineTo(cx + radius * 0.48, cy - radius * 0.34);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = comp.badgeCheck;
+        ctx.stroke();
+    } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = overBadge ? comp.badgeFill : comp.ghostFill;
+        ctx.fill();
+        ctx.lineWidth = overBadge ? 2.1 : 1.35;
+        ctx.strokeStyle = overBadge ? comp.badgeStroke : comp.ghostStroke;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(cx - radius * 0.44, cy + radius * 0.04);
+        ctx.lineTo(cx - radius * 0.08, cy + radius * 0.40);
+        ctx.lineTo(cx + radius * 0.48, cy - radius * 0.34);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = overBadge ? 2.2 : 1.65;
+        ctx.strokeStyle = overBadge ? comp.badgeCheck : comp.ghostCheck;
+        ctx.stroke();
+    }
+
+    ctx.restore();
+}
+
+function renderCctLabelWithCompletion({ row, side, boxX, boxY, boxW, boxH, isExport, collectCctHover, drawContentFn }) {
+    const isCompleted = Boolean(row?.completed);
+    const rowId = row?.id || null;
+    const isHovered = !isExport && Boolean(
+        rowId &&
+        appState.hoveredCctTarget &&
+        appState.hoveredCctTarget.rowId === rowId &&
+        appState.hoveredCctTarget.side === side
+    );
+    const overBadge = Boolean(isHovered && appState.hoveredCctTarget?.overBadge);
+
+    const badgeSide = (side === 'left' || side === 'mid-left' || side === 'loop-left' || side === 'bridge-left')
+        ? 'left'
+        : 'right';
+    const badgeR = 10.5;
+    const badgeX = badgeSide === 'left' ? (boxX - 16) : (boxX + boxW + 16);
+    const badgeY = boxY + boxH / 2;
+
+    // Layer 1 (UNDER text): Prominent green highlight box when marked complete
+    if (isCompleted) {
+        drawCompletedCctBackdrop(boxX, boxY, boxW, boxH, badgeSide);
+    }
+
+    // Layer 2: CCT label text tokens
+    if (typeof drawContentFn === 'function') {
+        drawContentFn();
+    }
+
+    // Layer 3: Checkmark circle badge (solid white/green when complete, or faint button on hover)
+    if (isCompleted || isHovered) {
+        drawCctCheckBadge(badgeX, badgeY, badgeR, isCompleted, overBadge);
+    }
+
+    // Register interactive hover & badge bounds on live canvas
+    if (!isExport && typeof collectCctHover === 'function' && rowId) {
+        collectCctHover({
+            rowId,
+            side,
+            boxX,
+            boxY,
+            boxW,
+            boxH,
+            badgeX,
+            badgeY,
+            badgeR: 12,
+            hoverX0: Math.min(boxX - 4, badgeX - 14) - 2,
+            hoverY0: Math.min(boxY - 3, badgeY - 14) - 2,
+            hoverX1: Math.max(boxX + boxW + 4, badgeX + 14) + 2,
+            hoverY1: Math.max(boxY + boxH + 3, badgeY + 14) + 2
+        });
+    }
 }
 
 function drawDoubleLineBox(x, y, w, h, titleLabel) {
@@ -4630,7 +4994,7 @@ function drawDoubleLineBox(x, y, w, h, titleLabel) {
  * (no diagonal bends) with proportional left/right lengths.
  * When isPrimaryOnCenter is true, the Joint Center rectangle sits directly on the splice cut.
  */
-function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, jointBoxW = 56) {
+function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, jointBoxW = 56, collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
     const { leftSpan, rightSpan, leftLen, rightLen } = getMidStripVisualSpans(row);
     const { leftDisplayLines, rightDisplayLines } = parseMidStripLengths(row);
@@ -4699,22 +5063,45 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
         drawPointCircle(rightEndX - 14, branchY - 15, row.to);
     }
 
-    // 6. Left side (TERM-F) spec + [MID-STRIP] tag with per-token semantic colors
+    // 6. Left side (TERM-F) spec + [MID-STRIP] tag with completion backdrop + badge
+    const branchFont = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const tagFont = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     const leftTextX = leftEndX - 18;
     const leftLineCount = leftDisplayLines.length + 1;
     const leftTotalH = leftLineCount * 14;
     const leftStartY = branchY - leftTotalH / 2 + 7;
+    const leftBoxW = Math.max(
+        28,
+        measureTextWidthPx('[MID-STRIP]', tagFont),
+        measureTextWidthPx(leftDisplayLines, branchFont)
+    ) + 8;
+    const leftBoxX = leftTextX - leftBoxW + 4;
+    const leftBoxY = branchY - leftTotalH / 2 - 3;
+    const leftBoxH = leftTotalH + 6;
 
-    ctx.save();
-    ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = (pal.tokens && pal.tokens.midTag) || pal.crossInk;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('[MID-STRIP]', leftTextX, leftStartY);
+    renderCctLabelWithCompletion({
+        row,
+        side: 'mid-left',
+        boxX: leftBoxX,
+        boxY: leftBoxY,
+        boxW: leftBoxW,
+        boxH: leftBoxH,
+        isExport,
+        collectCctHover,
+        drawContentFn: () => {
+            ctx.save();
+            ctx.font = tagFont;
+            ctx.fillStyle = (pal.tokens && pal.tokens.midTag) || pal.crossInk;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('[MID-STRIP]', leftTextX, leftStartY);
 
-    const leftTokenLines = tokenizeCanvasLines(leftDisplayLines, row, { side: 'F' });
-    leftTokenLines.forEach((toks, i) => {
-        drawColoredTextTokensLine(toks, leftTextX, leftStartY + (i + 1) * 14, 'right', 12, pal, '500');
+            const leftTokenLines = tokenizeCanvasLines(leftDisplayLines, row, { side: 'F' });
+            leftTokenLines.forEach((toks, i) => {
+                drawColoredTextTokensLine(toks, leftTextX, leftStartY + (i + 1) * 14, 'right', 12, pal, '500');
+            });
+            ctx.restore();
+        }
     });
 
     // 7. Right side (TERM-R) spec if provided
@@ -4722,15 +5109,31 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
         const rightTextX = rightEndX + 18;
         const rightTotalH = rightDisplayLines.length * 14;
         const rightStartY = branchY - rightTotalH / 2 + 7;
-        const rightTokenLines = tokenizeCanvasLines(rightDisplayLines, row, { side: 'R' });
-        rightTokenLines.forEach((toks, i) => {
-            drawColoredTextTokensLine(toks, rightTextX, rightStartY + i * 14, 'left', 12, pal, '500');
+        const rightBoxW = Math.max(24, measureTextWidthPx(rightDisplayLines, branchFont)) + 8;
+        const rightBoxX = rightTextX - 4;
+        const rightBoxY = branchY - rightTotalH / 2 - 3;
+        const rightBoxH = rightTotalH + 6;
+
+        renderCctLabelWithCompletion({
+            row,
+            side: 'mid-right',
+            boxX: rightBoxX,
+            boxY: rightBoxY,
+            boxW: rightBoxW,
+            boxH: rightBoxH,
+            isExport,
+            collectCctHover,
+            drawContentFn: () => {
+                const rightTokenLines = tokenizeCanvasLines(rightDisplayLines, row, { side: 'R' });
+                rightTokenLines.forEach((toks, i) => {
+                    drawColoredTextTokensLine(toks, rightTextX, rightStartY + i * 14, 'left', 12, pal, '500');
+                });
+            }
         });
     }
-    ctx.restore();
 }
 
-function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
+function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes, collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
     const anim = getRowSwapAnimState(row?.id);
     const slideShift = anim ? Math.round(anim.slideFactor * 88) : 0;
@@ -4753,21 +5156,50 @@ function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
     }
 
     const leftText = (row.termF || '').trim();
+    const textX = endX - 18;
     if (leftText) {
         const lines = leftText.split('\n');
-        const textX = endX - 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const txtW = Math.max(24, measureTextWidthPx(lines, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'));
+        const boxW = txtW + 8;
+        const boxX = textX - boxW + 4;
+        const boxY = branchY - totalHeight / 2 - 3;
+        const boxH = totalHeight + 6;
         const tokenLines = tokenizeCanvasLines(lines, row, { side: 'F', isCrossSection: row.isCrossSection });
 
-        tokenLines.forEach((toks, i) => {
-            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'right', 12, pal, '500');
+        renderCctLabelWithCompletion({
+            row,
+            side: 'left',
+            boxX,
+            boxY,
+            boxW,
+            boxH,
+            isExport,
+            collectCctHover,
+            drawContentFn: () => {
+                tokenLines.forEach((toks, i) => {
+                    drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'right', 12, pal, '500');
+                });
+            }
+        });
+    } else if (row?.id) {
+        renderCctLabelWithCompletion({
+            row,
+            side: 'left',
+            boxX: endX - 54,
+            boxY: branchY - 12,
+            boxW: 38,
+            boxH: 24,
+            isExport,
+            collectCctHover,
+            drawContentFn: null
         });
     }
     ctx.restore();
 }
 
-function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
+function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes, collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
     const anim = getRowSwapAnimState(row?.id);
     const slideShift = anim ? Math.round(anim.slideFactor * 88) : 0;
@@ -4790,21 +5222,50 @@ function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
     }
 
     const rightText = (row.termR || '').trim();
+    const textX = endX + 18;
     if (rightText) {
         const lines = rightText.split('\n');
-        const textX = endX + 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const txtW = Math.max(24, measureTextWidthPx(lines, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'));
+        const boxW = txtW + 8;
+        const boxX = textX - 4;
+        const boxY = branchY - totalHeight / 2 - 3;
+        const boxH = totalHeight + 6;
         const tokenLines = tokenizeCanvasLines(lines, row, { side: 'R', isCrossSection: row.isCrossSection });
 
-        tokenLines.forEach((toks, i) => {
-            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'left', 12, pal, '500');
+        renderCctLabelWithCompletion({
+            row,
+            side: 'right',
+            boxX,
+            boxY,
+            boxW,
+            boxH,
+            isExport,
+            collectCctHover,
+            drawContentFn: () => {
+                tokenLines.forEach((toks, i) => {
+                    drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'left', 12, pal, '500');
+                });
+            }
+        });
+    } else if (row?.id) {
+        renderCctLabelWithCompletion({
+            row,
+            side: 'right',
+            boxX: endX + 16,
+            boxY: branchY - 12,
+            boxW: 38,
+            boxH: 24,
+            isExport,
+            collectCctHover,
+            drawContentFn: null
         });
     }
     ctx.restore();
 }
 
-function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') {
+function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right', collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
     const geom = buildSelfLoopPoints(jointEdgeX, jointY, loopY, side);
     drawColoredWirePath(geom.pts, loopRow.wireColor, 2.2);
@@ -4830,16 +5291,40 @@ function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') 
     const startY = loopY - totalH / 2 + 7;
     const textX = geom.tipX + geom.dir * (geom.loopR + 14);
     const align = side === 'left' ? 'right' : 'left';
-
-    ctx.textAlign = align;
-    ctx.textBaseline = 'middle';
-    ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = (pal.tokens && pal.tokens.loopTag) || pal.loopInk;
-    ctx.fillText('[LOOP]', textX, startY);
-
+    const tagFont = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const branchFont = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const txtW = Math.max(
+        28,
+        measureTextWidthPx('[LOOP]', tagFont),
+        measureTextWidthPx(specLines, branchFont)
+    );
+    const boxW = txtW + 8;
+    const boxX = side === 'left' ? (textX - boxW + 4) : (textX - 4);
+    const boxY = loopY - totalH / 2 - 3;
+    const boxH = totalH + 6;
+    const hoverSide = side === 'left' ? 'loop-left' : 'loop-right';
     const tokenLines = tokenizeCanvasLines(specLines, loopRow, { side: 'loop' });
-    tokenLines.forEach((toks, i) => {
-        drawColoredTextTokensLine(toks, textX, startY + (i + 1) * 14, align, 12, pal, '500');
+
+    renderCctLabelWithCompletion({
+        row: loopRow,
+        side: hoverSide,
+        boxX,
+        boxY,
+        boxW,
+        boxH,
+        isExport,
+        collectCctHover,
+        drawContentFn: () => {
+            ctx.textAlign = align;
+            ctx.textBaseline = 'middle';
+            ctx.font = tagFont;
+            ctx.fillStyle = (pal.tokens && pal.tokens.loopTag) || pal.loopInk;
+            ctx.fillText('[LOOP]', textX, startY);
+
+            tokenLines.forEach((toks, i) => {
+                drawColoredTextTokensLine(toks, textX, startY + (i + 1) * 14, align, 12, pal, '500');
+            });
+        }
     });
     ctx.restore();
 
@@ -4920,7 +5405,7 @@ function drawGrid(width, height) {
     ctx.restore();
 }
 
-function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes) {
+function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes, collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
     drawColoredWirePath([[endX, branchY], [kneeX, branchY]], row.wireColor, 2.2);
     targets.forEach((t) => {
@@ -4933,20 +5418,49 @@ function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes) {
     }
 
     const leftText = (row.termF || '').trim();
+    const textX = endX - 18;
     if (leftText) {
         const lines = leftText.split('\n');
-        const textX = endX - 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const txtW = Math.max(24, measureTextWidthPx(lines, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'));
+        const boxW = txtW + 8;
+        const boxX = textX - boxW + 4;
+        const boxY = branchY - totalHeight / 2 - 3;
+        const boxH = totalHeight + 6;
         const tokenLines = tokenizeCanvasLines(lines, row, { side: 'F' });
 
-        tokenLines.forEach((toks, i) => {
-            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'right', 12, pal, '500');
+        renderCctLabelWithCompletion({
+            row,
+            side: 'left',
+            boxX,
+            boxY,
+            boxW,
+            boxH,
+            isExport,
+            collectCctHover,
+            drawContentFn: () => {
+                tokenLines.forEach((toks, i) => {
+                    drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'right', 12, pal, '500');
+                });
+            }
+        });
+    } else if (row?.id) {
+        renderCctLabelWithCompletion({
+            row,
+            side: 'left',
+            boxX: endX - 54,
+            boxY: branchY - 12,
+            boxW: 38,
+            boxH: 24,
+            isExport,
+            collectCctHover,
+            drawContentFn: null
         });
     }
 }
 
-function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes) {
+function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes, collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
     drawColoredWirePath([[kneeX, branchY], [endX, branchY]], row.wireColor, 2.2);
     sources.forEach((s) => {
@@ -4959,15 +5473,44 @@ function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes) {
     }
 
     const rightText = (row.termR || '').trim();
+    const textX = endX + 18;
     if (rightText) {
         const lines = rightText.split('\n');
-        const textX = endX + 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const txtW = Math.max(24, measureTextWidthPx(lines, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'));
+        const boxW = txtW + 8;
+        const boxX = textX - 4;
+        const boxY = branchY - totalHeight / 2 - 3;
+        const boxH = totalHeight + 6;
         const tokenLines = tokenizeCanvasLines(lines, row, { side: 'R' });
 
-        tokenLines.forEach((toks, i) => {
-            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'left', 12, pal, '500');
+        renderCctLabelWithCompletion({
+            row,
+            side: 'right',
+            boxX,
+            boxY,
+            boxW,
+            boxH,
+            isExport,
+            collectCctHover,
+            drawContentFn: () => {
+                tokenLines.forEach((toks, i) => {
+                    drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'left', 12, pal, '500');
+                });
+            }
+        });
+    } else if (row?.id) {
+        renderCctLabelWithCompletion({
+            row,
+            side: 'right',
+            boxX: endX + 16,
+            boxY: branchY - 12,
+            boxW: 38,
+            boxH: 24,
+            isExport,
+            collectCctHover,
+            drawContentFn: null
         });
     }
 }
@@ -5179,7 +5722,88 @@ function selectFromCanvasHit(hit) {
     }
 }
 
+function findCctHoverTargetAtClientPos(clientX, clientY) {
+    if (!appState.cctHoverTargets || appState.cctHoverTargets.length === 0) return null;
+    const { worldX, worldY } = screenToWorld(clientX, clientY);
+    const pad = Math.min(12, 4 / Math.max(0.2, appState.zoom));
+    const badgePad = Math.min(10, 4 / Math.max(0.2, appState.zoom));
+
+    for (const h of appState.cctHoverTargets) {
+        if (worldX >= h.hoverX0 - pad && worldX <= h.hoverX1 + pad && worldY >= h.hoverY0 - pad && worldY <= h.hoverY1 + pad) {
+            const distBadge = Math.hypot(worldX - h.badgeX, worldY - h.badgeY);
+            return {
+                rowId: h.rowId,
+                side: h.side,
+                overBadge: distBadge <= (h.badgeR + badgePad)
+            };
+        }
+    }
+    return null;
+}
+
+function toggleRowCompleted(rowId) {
+    if (!rowId) return false;
+    const row = appState.rows.find((r) => r.id === rowId);
+    if (!row) return false;
+    row.completed = !row.completed;
+
+    const tr = document.querySelector(`#cctTableBody tr[data-row-id="${rowId}"]`);
+    if (tr) {
+        tr.classList.toggle('is-cct-completed', Boolean(row.completed));
+        const numCell = tr.querySelector('.td-row-num');
+        if (numCell) {
+            const origIdx = numCell.dataset.rowIndex || '';
+            numCell.innerHTML = row.completed
+                ? '<span class="cct-done-check" title="Complete">✓</span>'
+                : origIdx;
+        }
+    }
+
+    // Update section group header count pill ("N CCT · ✓ M") even if collapsed
+    const { jointsList, jointCodes, clusters } = parseTableModel();
+    const groups = getGroupedTableRows(jointsList, jointCodes, clusters);
+    document.querySelectorAll('#cctTableBody tr.group-header-row').forEach((headerTr) => {
+        const gCode = headerTr.dataset.groupCode;
+        const grp = groups.find((g) => g.code === gCode);
+        if (!grp) return;
+        const pill = headerTr.querySelector('.group-count-pill');
+        if (pill) {
+            const doneInGroup = grp.rows.filter((r) => Boolean(r?.completed)).length;
+            pill.textContent = doneInGroup > 0
+                ? `${grp.rows.length} CCT · ✓ ${doneInGroup}`
+                : `${grp.rows.length} CCT`;
+        }
+    });
+
+    updateClearMarksUI();
+    renderDiagram();
+    saveWorkspaceToStorage();
+    showToast(row.completed ? 'CCT DITANDAI COMPLETE (SETTING OK)' : 'TANDA COMPLETE DIHAPUS');
+    return true;
+}
+
+function clearAllCompletedMarks() {
+    const markedCount = (appState.rows || []).filter((r) => Boolean(r?.completed)).length;
+    if (markedCount === 0) {
+        showToast('BELUM ADA MARK COMPLETE');
+        return 0;
+    }
+    appState.rows.forEach((r) => {
+        if (r) r.completed = false;
+    });
+    appState.hoveredCctTarget = null;
+    refreshUI();
+    saveWorkspaceToStorage();
+    showToast(`SEMUA MARK COMPLETE (${markedCount}) DIHAPUS`);
+    return markedCount;
+}
+
 function handleCanvasClick(clientX, clientY) {
+    const hoverTarget = findCctHoverTargetAtClientPos(clientX, clientY);
+    if (hoverTarget && hoverTarget.overBadge) {
+        toggleRowCompleted(hoverTarget.rowId);
+        return;
+    }
     const hit = findHitTargetAtClientPos(clientX, clientY);
     selectFromCanvasHit(hit);
 }
@@ -6028,7 +6652,7 @@ async function buildNativeDrawingXlsxZip(clusters, jointCodes, onProgress = null
 
 function extractBaseNameFromFilename(fileName) {
     return String(fileName || '')
-        .replace(/\.(xlsx|xls|csv)$/i, '')
+        .replace(/\.(xlsx|xls|csv|ejd)$/i, '')
         .replace(/[\\/:*?"<>|]+/g, '_')
         .replace(/\s+/g, ' ')
         .trim();
@@ -6392,6 +7016,802 @@ async function exportCanvasPNG() {
     showToast(`EXPORTED ${filename}`);
 }
 
+// ==========================================
+// EXPORT EXCEL PPCS (EXACT FORMAT)
+// ==========================================
+const PPCS_DEFAULT_HEADERS = [
+    'NO', 'ASSY NO', 'FROM', 'TO', 'CCT NO', 'KIND', 'SIZE', 'COLOR', 'WIRE',
+    'C-LENGTH', 'BASE', 'J-Dwg', 'S-Dwg', 'Wire Shield', 'H-Dwg', 'TWIST',
+    'TERM-F', 'NOTE-F', 'DC-F', 'ACC-F1', 'ACC-F2', 'TUBE-F1', 'MARK-F',
+    'TERM-R', 'NOTE-R', 'DC-R', 'ACC-R1', 'ACC-R2', 'TUBE-R1', 'MARK-R'
+];
+
+function colIdxToExcelLetter(colIdx) {
+    let n = colIdx + 1;
+    let out = '';
+    while (n > 0) {
+        const rem = (n - 1) % 26;
+        out = String.fromCharCode(65 + rem) + out;
+        n = Math.floor((n - 1) / 26);
+    }
+    return out || 'A';
+}
+
+function parsePpcsSideLines(rawText, meta, side) {
+    const lines = String(rawText || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .filter((ln) => ln !== '[LOOP]' && ln !== '[MID-STRIP]' && !/^(?:TO|FROM)\s+J\d+/i.test(ln));
+
+    const metaAccSet = new Set(meta ? (side === 'R' ? (meta.accR || []) : (meta.accF || [])) : []);
+    const metaNoteSet = new Set(meta ? (side === 'R' ? (meta.noteR || []) : (meta.noteF || [])) : []);
+    const metaTermSet = new Set(meta ? (side === 'R' ? (meta.termR || []) : (meta.termF || [])) : []);
+
+    let cct = '';
+    let len = '';
+    let kind = '';
+    let size = '';
+    let color = '';
+    const terms = [];
+    const accs = [];
+    const tubes = [];
+    const notes = [];
+
+    lines.forEach((ln) => {
+        const wireToks = parseWireSpecLineTokens(ln, meta);
+        if (wireToks) {
+            wireToks.forEach((tok) => {
+                if (tok.role === 'kind' && !kind) kind = tok.text;
+                else if (tok.role === 'size' && !size) size = tok.text;
+                else if (tok.role === 'wireColor' && !color) color = tok.text;
+            });
+            return;
+        }
+        const cctToks = parseCctLenLineTokens(ln, meta);
+        if (cctToks) {
+            cctToks.forEach((tok) => {
+                if (tok.role === 'cctNo' && !cct) cct = tok.text;
+                else if (tok.role === 'length' && !len) len = tok.text.replace(/^L\s*=\s*/i, '');
+            });
+            return;
+        }
+        if (isTubeSpecLine(ln, meta)) {
+            tubes.push(ln);
+            return;
+        }
+        if (metaNoteSet.has(ln)) {
+            notes.push(ln);
+            return;
+        }
+        if (metaAccSet.has(ln) && !metaTermSet.has(ln)) {
+            accs.push(ln);
+            return;
+        }
+        if (terms.length === 0) {
+            terms.push(ln);
+        } else {
+            accs.push(ln);
+        }
+    });
+
+    return { cct, len, kind, size, color, terms, accs, tubes, notes };
+}
+
+function buildDefaultPpcsTemplate(rows, dwgName = '') {
+    const firstAssy = rows.find((r) => r?.meta?.assyNo)?.meta?.assyNo || dwgName || 'ASSY-001';
+    const bannerRows = Array.from({ length: 8 }, () => []);
+    bannerRows[0][27] = 'FRM-EXP-ENG-004-00';
+    bannerRows[1][3] = 'PPCS MANUAL';
+    bannerRows[2][0] = 'ASSY NO';
+    bannerRows[2][1] = ':';
+    bannerRows[2][2] = firstAssy;
+    bannerRows[2][8] = 'TOTAL';
+    bannerRows[2][9] = '0';
+    bannerRows[3][0] = 'CUSTOMER';
+    bannerRows[3][1] = ':';
+    bannerRows[3][2] = '-';
+    bannerRows[3][8] = 'CLOSE';
+    bannerRows[3][9] = '0';
+    bannerRows[3][10] = '0.00%';
+    bannerRows[4][0] = 'MODEL';
+    bannerRows[4][1] = ':';
+    bannerRows[4][2] = '-';
+    bannerRows[4][8] = 'OPEN';
+    bannerRows[4][9] = '0';
+    bannerRows[4][10] = '0.00%';
+    bannerRows[5][0] = 'QTY CCT';
+    bannerRows[5][1] = ':';
+    bannerRows[5][2] = String(rows.length);
+    bannerRows[6][0] = 'DATE';
+    bannerRows[6][1] = ':';
+    bannerRows[6][2] = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/\s+/g, '/');
+    bannerRows[6][10] = '= Modif';
+    return {
+        sheetName: 'PPCS',
+        bannerRows,
+        headers: PPCS_DEFAULT_HEADERS.slice()
+    };
+}
+
+function extractStructuredPpcsFieldsFromRow(rawRow, seqIdx, fallbackAssyNo = '') {
+    const f = String(rawRow.from || '').trim().toUpperCase();
+    const t = String(rawRow.to || '').trim().toUpperCase();
+    const meta = rawRow.meta || null;
+    const fParsed = parsePpcsSideLines(rawRow.termF, meta, 'F');
+    const rParsed = parsePpcsSideLines(rawRow.termR, meta, 'R');
+    const bParsed = parsePpcsSideLines(rawRow.bridgeSpec, meta, 'F');
+
+    const cct = fParsed.cct || rParsed.cct || bParsed.cct || meta?.cct || '';
+    const len = fParsed.len || rParsed.len || bParsed.len || meta?.len || '';
+    const kind = fParsed.kind || rParsed.kind || bParsed.kind || meta?.kind || '';
+    const size = fParsed.size || rParsed.size || bParsed.size || meta?.size || '';
+    const liveColor = String(rawRow.wireColor || '').trim();
+    const color = liveColor || fParsed.color || rParsed.color || bParsed.color || meta?.color || '';
+    const wire = [kind, size, color].filter(Boolean).join(' ');
+
+    const fTokens = splitEndpointTokens(f);
+    const tTokens = splitEndpointTokens(t);
+    const activeJoints = [...fTokens.filter(isJointCode), ...tTokens.filter(isJointCode)];
+    let jDwg = String(rawRow.jDwg || '').trim().toUpperCase();
+    const jDwgTokens = splitEndpointTokens(jDwg).filter(isJointCode);
+    if (fTokens.length > 0 && tTokens.length > 0 && fTokens.every(isJointCode) && tTokens.every(isJointCode)) {
+        jDwg = f === t ? f : `${f}. ${t}`;
+    } else if (activeJoints.length > 0) {
+        const allCovered = activeJoints.every((tok) => jDwgTokens.includes(tok));
+        if (!jDwg || !allCovered) {
+            jDwg = activeJoints.join('. ');
+        }
+    }
+
+    const noVal = meta?.no || String(seqIdx + 1);
+    const assyNo = meta?.assyNo || fallbackAssyNo || '';
+
+    return {
+        NO: noVal,
+        'ASSY NO': assyNo,
+        FROM: f,
+        TO: t,
+        'CCT NO': cct,
+        KIND: kind,
+        SIZE: size,
+        COLOR: color,
+        COLOP: color,
+        WIRE: wire,
+        'C-LENGTH': len,
+        BASE: meta?.base || '',
+        'J-DWG': jDwg,
+        'S-DWG': meta?.sDwg || '',
+        'WIRE SHIELD': meta?.wireShield || '',
+        'H-DWG': meta?.hDwg || '',
+        TWIST: meta?.twist || '',
+        'TERM-F': fParsed.terms.join('\n'),
+        'NOTE-F': fParsed.notes.join('\n'),
+        'DC-F': meta?.dcF || '',
+        'ACC-F1': fParsed.accs[0] || '',
+        'ACC-F2': fParsed.accs.slice(1).join('\n'),
+        'TUBE-F1': fParsed.tubes[0] || '',
+        'TUBE-F2': fParsed.tubes.slice(1).join('\n'),
+        'MARK-F': meta?.markF || '',
+        'TERM-R': rParsed.terms.join('\n'),
+        'NOTE-R': rParsed.notes.join('\n'),
+        'DC-R': meta?.dcR || '',
+        'ACC-R1': rParsed.accs[0] || '',
+        'ACC-R2': rParsed.accs.slice(1).join('\n'),
+        'TUBE-R1': rParsed.tubes[0] || '',
+        'TUBE-R2': rParsed.tubes.slice(1).join('\n'),
+        'MARK-R': meta?.markR || ''
+    };
+}
+
+function getPpcsHeaderStyleIndex(normHeader) {
+    if (/(?:-R$|R1$|R2$| R$|-P$)/.test(normHeader) && !normHeader.includes('WIRE')) {
+        return 3; // #00CCFF right-side columns
+    }
+    if (/(?:-F$|F1$|F2$| F$)/.test(normHeader)) {
+        return 2; // #99CCFF left-side columns
+    }
+    return 1; // #CCFFFF core columns
+}
+
+function buildPpcsXlsxZip(rows, ppcsTemplate = appState.ppcsTemplate, dwgName = appState.dwgName) {
+    const zip = new JSZip();
+    const { jointCodes } = parseTableModel();
+    const exportRows = (rows || []).filter((r) => {
+        if (!r) return false;
+        const f = String(r.from || '').trim().toUpperCase();
+        const t = String(r.to || '').trim().toUpperCase();
+        const tf = String(r.termF || '').trim();
+        const tr = String(r.termR || '').trim();
+        const wc = String(r.wireColor || '').trim();
+        if (!f && !t && !tf && !tr && !wc) return false;
+        if (f && t && f === t && !isSelfLoopRow(r)) {
+            const hasRealWire = Boolean(extractWireSpecLinesFromRow(r) || r.meta?.cct || wc || (tf && tr));
+            if (!hasRealWire) return false;
+        }
+        return true;
+    });
+
+    const tpl = (ppcsTemplate && Array.isArray(ppcsTemplate.headers) && ppcsTemplate.headers.length >= 6)
+        ? {
+            sheetName: ppcsTemplate.sheetName || 'PPCS',
+            bannerRows: Array.isArray(ppcsTemplate.bannerRows) ? ppcsTemplate.bannerRows.map((r) => (Array.isArray(r) ? r.slice() : [])) : [],
+            headers: ppcsTemplate.headers.slice()
+        }
+        : buildDefaultPpcsTemplate(exportRows, dwgName);
+
+    const sheetName = String(tpl.sheetName || 'PPCS').replace(/[\\/?*[\]:]/g, '_').slice(0, 31) || 'PPCS';
+    const headers = tpl.headers;
+    const normHeaders = headers.map(normalizeHeaderCell);
+    const colCount = headers.length;
+    const bannerRows = tpl.bannerRows;
+
+    // Extract fallback ASSY NO from banner or metadata
+    let fallbackAssyNo = exportRows.find((r) => r?.meta?.assyNo)?.meta?.assyNo || '';
+    if (!fallbackAssyNo) {
+        for (const br of bannerRows) {
+            for (let c = 0; c < br.length; c++) {
+                if (normalizeHeaderCell(br[c]) === 'ASSY NO') {
+                    const candidate = String(br[c + 2] || br[c + 1] || '').trim();
+                    if (candidate && candidate !== ':') {
+                        fallbackAssyNo = candidate;
+                        break;
+                    }
+                }
+            }
+            if (fallbackAssyNo) break;
+        }
+    }
+
+    // Sync TOTAL / CLOSE / OPEN counts in banner dynamically
+    const totalCount = exportRows.length;
+    const closeCount = exportRows.filter((r) => Boolean(r.completed)).length;
+    const openCount = Math.max(0, totalCount - closeCount);
+    const closePct = totalCount > 0 ? `${((closeCount / totalCount) * 100).toFixed(2)}%` : '0.00%';
+    const openPct = totalCount > 0 ? `${((openCount / totalCount) * 100).toFixed(2)}%` : '0.00%';
+
+    bannerRows.forEach((br) => {
+        for (let c = 0; c < br.length; c++) {
+            const label = normalizeHeaderCell(br[c]);
+            if (label === 'TOTAL') {
+                br[c + 1] = String(totalCount);
+            } else if (label === 'CLOSE') {
+                br[c + 1] = String(closeCount);
+                br[c + 2] = closePct;
+            } else if (label === 'OPEN') {
+                br[c + 1] = String(openCount);
+                br[c + 2] = openPct;
+            }
+        }
+    });
+
+    const isNumericField = (nh) => nh === 'NO' || nh === 'C-LENGTH' || nh === 'CCT NO';
+    const isCenterField = (nh) => ['NO', 'FROM', 'TO', 'CCT NO', 'KIND', 'SIZE', 'COLOR', 'COLOP', 'C-LENGTH', 'J-DWG'].includes(nh);
+
+    const makeCellXml = (rNum, cIdx, rawVal, styleId, forceString = false) => {
+        const ref = `${colIdxToExcelLetter(cIdx)}${rNum}`;
+        const val = rawVal === undefined || rawVal === null ? '' : String(rawVal);
+        if (val === '' && styleId === 0) return '';
+        if (!forceString && val !== '' && /^-?\d+(?:\.\d+)?$/.test(val) && !/^0\d/.test(val)) {
+            return `<c r="${ref}" s="${styleId}"><v>${val}</v></c>`;
+        }
+        return `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXml(val)}</t></is></c>`;
+    };
+
+    const sheetRowXmls = [];
+
+    // 1. Banner Rows (rows 1 .. bannerRows.length)
+    bannerRows.forEach((br, rIdx) => {
+        const rNum = rIdx + 1;
+        const cells = [];
+        const maxC = Math.max(br.length, colCount);
+        let hasModifLegend = false;
+        let modifCol = -1;
+        for (let c = 0; c < maxC; c++) {
+            if (String(br[c] || '').trim() === '= Modif') {
+                hasModifLegend = true;
+                modifCol = c;
+            }
+        }
+
+        for (let c = 0; c < maxC; c++) {
+            const v = br[c] === undefined || br[c] === null ? '' : String(br[c]);
+            const trimmed = v.trim();
+            if (hasModifLegend && c === modifCol - 1 && !trimmed) {
+                cells.push(makeCellXml(rNum, c, '', 8, true));
+                continue;
+            }
+            if (!trimmed) continue;
+
+            let styleId = 6;
+            if (/^FRM-/i.test(trimmed)) styleId = 7;
+            else if (/PPCS/i.test(trimmed)) styleId = 4;
+            else if (c <= 2 && ['ASSY NO', 'CUSTOMER', 'MODEL', 'QTY CCT', 'DATE', ':'].includes(trimmed.toUpperCase())) styleId = 5;
+            else if (['TOTAL', 'CLOSE', 'OPEN'].includes(trimmed.toUpperCase())) styleId = 5;
+
+            cells.push(makeCellXml(rNum, c, v, styleId, trimmed.endsWith('%') || trimmed.includes('/')));
+        }
+        const ht = bannerRows.length > 2 && rIdx === 1 ? ' ht="24" customHeight="1"' : ' ht="16.5" customHeight="1"';
+        sheetRowXmls.push(`<row r="${rNum}"${ht}>${cells.join('')}</row>`);
+    });
+
+    // 2. Header Row
+    const headerRowNum = bannerRows.length + 1;
+    const headerCellsXml = normHeaders.map((nh, cIdx) => {
+        const styleId = getPpcsHeaderStyleIndex(nh);
+        return makeCellXml(headerRowNum, cIdx, headers[cIdx], styleId, true);
+    }).join('');
+    sheetRowXmls.push(`<row r="${headerRowNum}" ht="21" customHeight="1">${headerCellsXml}</row>`);
+
+    // 3. Data Rows
+    const firstDataRowNum = headerRowNum + 1;
+    exportRows.forEach((rawRow, idx) => {
+        const rNum = firstDataRowNum + idx;
+        const fields = extractStructuredPpcsFieldsFromRow(rawRow, idx, fallbackAssyNo);
+        const cells = normHeaders.map((nh, cIdx) => {
+            const val = fields[nh] !== undefined ? fields[nh] : '';
+            const styleId = isCenterField(nh) ? 10 : 9;
+            const forceStr = !isNumericField(nh) || (nh === 'CCT NO' && !/^\d+$/.test(String(val)));
+            return makeCellXml(rNum, cIdx, val, styleId, forceStr);
+        }).join('');
+        const lineCount = Math.max(
+            1,
+            String(fields['TERM-F'] || '').split('\n').length,
+            String(fields['TERM-R'] || '').split('\n').length
+        );
+        const rowHt = Math.max(17, lineCount * 14);
+        sheetRowXmls.push(`<row r="${rNum}" ht="${rowHt}" customHeight="1">${cells}</row>`);
+    });
+
+    const lastDataRowNum = Math.max(headerRowNum, firstDataRowNum + exportRows.length - 1);
+    const lastColLetter = colIdxToExcelLetter(Math.max(0, colCount - 1));
+
+    const DEFAULT_COL_WIDTHS = {
+        NO: 6, 'ASSY NO': 16, FROM: 8, TO: 8, 'CCT NO': 9, KIND: 9, SIZE: 7,
+        COLOR: 9, COLOP: 9, WIRE: 16, 'C-LENGTH': 10, BASE: 8, 'J-DWG': 10,
+        'S-DWG': 8, 'WIRE SHIELD': 12, 'H-DWG': 8, TWIST: 8,
+        'TERM-F': 15, 'NOTE-F': 10, 'DC-F': 8, 'ACC-F1': 15, 'ACC-F2': 14, 'TUBE-F1': 24, 'MARK-F': 10,
+        'TERM-R': 15, 'NOTE-R': 10, 'DC-R': 8, 'ACC-R1': 15, 'ACC-R2': 14, 'TUBE-R1': 24, 'MARK-R': 10
+    };
+    const colsXml = `<cols>${normHeaders.map((nh, idx) => {
+        const w = DEFAULT_COL_WIDTHS[nh] || 12;
+        return `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`;
+    }).join('')}</cols>`;
+
+    const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+        + `<sheetViews><sheetView showGridLines="0" workbookViewId="0">`
+        + `<pane ySplit="${headerRowNum}" topLeftCell="A${firstDataRowNum}" activePane="bottomLeft" state="frozen"/>`
+        + `</sheetView></sheetViews>`
+        + `<sheetFormatPr defaultRowHeight="16.5"/>`
+        + colsXml
+        + `<sheetData>${sheetRowXmls.join('')}</sheetData>`
+        + `<autoFilter ref="A${headerRowNum}:${lastColLetter}${lastDataRowNum}"/>`
+        + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>`
+        + `<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>`
+        + `</worksheet>`;
+
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+        + `<fonts count="3">`
+        + `<font><sz val="10"/><name val="Arial"/></font>`
+        + `<font><b/><sz val="10"/><name val="Arial"/></font>`
+        + `<font><b/><sz val="18"/><name val="Arial"/></font>`
+        + `</fonts>`
+        + `<fills count="6">`
+        + `<fill><patternFill patternType="none"/></fill>`
+        + `<fill><patternFill patternType="gray125"/></fill>`
+        + `<fill><patternFill patternType="solid"><fgColor rgb="FFCCFFFF"/></patternFill></fill>`
+        + `<fill><patternFill patternType="solid"><fgColor rgb="FF99CCFF"/></patternFill></fill>`
+        + `<fill><patternFill patternType="solid"><fgColor rgb="FF00CCFF"/></patternFill></fill>`
+        + `<fill><patternFill patternType="solid"><fgColor rgb="FF00FF00"/></patternFill></fill>`
+        + `</fills>`
+        + `<borders count="3">`
+        + `<border><left/><right/><top/><bottom/><diagonal/></border>`
+        + `<border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>`
+        + `<border><left style="double"><color rgb="FF000000"/></left><right style="double"><color rgb="FF000000"/></right><top style="double"><color rgb="FF000000"/></top><bottom style="double"><color rgb="FF000000"/></bottom><diagonal/></border>`
+        + `</borders>`
+        + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
+        + `<cellXfs count="11">`
+        + `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` // 0 default
+        + `<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` // 1 header #CCFFFF
+        + `<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` // 2 header #99CCFF
+        + `<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` // 3 header #00CCFF
+        + `<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` // 4 PPCS MANUAL
+        + `<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` // 5 bold label
+        + `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` // 6 banner value
+        + `<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` // 7 FRM box
+        + `<xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFill="1" applyBorder="1"/>` // 8 legend green
+        + `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>` // 9 data left
+        + `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` // 10 data center
+        + `</cellXfs>`
+        + `</styleSheet>`;
+
+    const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
+        + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
+        + `<Default Extension="xml" ContentType="application/xml"/>`
+        + `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
+        + `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`
+        + `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+        + `</Types>`;
+
+    const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+        + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>`
+        + `</Relationships>`;
+
+    const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
+        + `<sheets><sheet name="${escapeXml(sheetName)}" sheetId="1" r:id="rId1"/></sheets>`
+        + `</workbook>`;
+
+    const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+        + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>`
+        + `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
+        + `</Relationships>`;
+
+    zip.file('[Content_Types].xml', contentTypesXml);
+    zip.file('_rels/.rels', rootRelsXml);
+    zip.file('xl/workbook.xml', workbookXml);
+    zip.file('xl/_rels/workbook.xml.rels', workbookRelsXml);
+    zip.file('xl/styles.xml', stylesXml);
+    zip.file('xl/worksheets/sheet1.xml', sheetXml);
+
+    return { zip, rowCount: exportRows.length, closeCount, openCount, jointCount: jointCodes.size };
+}
+
+async function exportExcelPpcs() {
+    if (typeof JSZip === 'undefined') {
+        showToast('ZIP/EXCEL LIBRARY BELUM SIAP');
+        return;
+    }
+    if (appState.isExporting) {
+        showToast('SEDANG MEMPROSES EXPORT...');
+        return;
+    }
+    if (!hasAnyDrawingData()) {
+        showToast('CANVAS MASIH KOSONG');
+        return;
+    }
+
+    const filename = await promptExportFilename({
+        title: 'Export Excel PPCS (.xlsx)',
+        subtitle: 'Format PPCS lengkap siap edit ulang (termasuk status Close/Open & revisi)',
+        ext: '.xlsx'
+    });
+    if (!filename) return;
+
+    appState.isExporting = true;
+    showToast('MEMBUAT FILE EXCEL PPCS...');
+    await yieldToMain(10);
+    try {
+        const { zip, rowCount, closeCount } = buildPpcsXlsxZip(appState.rows, appState.ppcsTemplate, appState.dwgName);
+        const blob = await zip.generateAsync({
+            type: 'blob',
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            compression: 'DEFLATE',
+            compressionOptions: { level: 6 }
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2500);
+        showToast(`EXPORTED PPCS ${rowCount} CCT (${closeCount} COMPLETE) → ${filename}`);
+    } catch (err) {
+        console.error(err);
+        showToast('GAGAL EXPORT EXCEL PPCS');
+    } finally {
+        appState.isExporting = false;
+    }
+}
+
+// ==========================================
+// ULTRA-COMPACT .EJD PROJECT FORMAT (BYTES)
+// ==========================================
+const EJD_META_KEYS = [
+    'no', 'assyNo', 'cct', 'len', 'kind', 'size', 'color', 'base',
+    'sDwg', 'wireShield', 'hDwg', 'twist', 'termF', 'accF', 'tubeF',
+    'noteF', 'dcF', 'markF', 'termR', 'accR', 'tubeR', 'noteR', 'dcR', 'markR'
+];
+const EJD_ARRAY_META_KEYS = new Set(['termF', 'accF', 'tubeF', 'noteF', 'termR', 'accR', 'tubeR', 'noteR']);
+
+function trimCompactTuple(arr) {
+    let end = arr.length;
+    while (end > 0 && (arr[end - 1] === 0 || arr[end - 1] === '' || arr[end - 1] === null || arr[end - 1] === undefined)) {
+        end--;
+    }
+    return arr.slice(0, end);
+}
+
+function buildCompactEjdPayload() {
+    const st = [''];
+    const stMap = new Map([['', 0]]);
+    const intern = (val) => {
+        const s = val === undefined || val === null ? '' : String(val);
+        if (stMap.has(s)) return stMap.get(s);
+        const idx = st.length;
+        st.push(s);
+        stMap.set(s, idx);
+        return idx;
+    };
+
+    const encodeMeta = (meta) => {
+        if (!meta || typeof meta !== 'object') return 0;
+        const arr = EJD_META_KEYS.map((k) => {
+            const v = meta[k];
+            if (EJD_ARRAY_META_KEYS.has(k)) {
+                if (!Array.isArray(v) || v.length === 0) return 0;
+                return v.map((x) => intern(x));
+            }
+            return v ? intern(v) : 0;
+        });
+        const trimmed = trimCompactTuple(arr);
+        return trimmed.length > 0 ? trimmed : 0;
+    };
+
+    const compactRows = (appState.rows || []).map((r) => trimCompactTuple([
+        intern(r.termF || ''),
+        intern(r.from || ''),
+        intern(r.to || ''),
+        intern(r.termR || ''),
+        intern(r.wireColor || ''),
+        intern(r.bridgeSpec || ''),
+        intern(r.jDwg || ''),
+        r.completed ? 1 : 0,
+        encodeMeta(r.meta)
+    ]));
+
+    let compactTpl = 0;
+    if (appState.ppcsTemplate && Array.isArray(appState.ppcsTemplate.headers)) {
+        const tSheet = intern(appState.ppcsTemplate.sheetName || 'PPCS');
+        const tHeaders = appState.ppcsTemplate.headers.map((h) => intern(h));
+        const tBanner = (appState.ppcsTemplate.bannerRows || []).map((br) => {
+            const rowIds = Array.isArray(br) ? trimCompactTuple(br.map((c) => intern(c))) : [];
+            return rowIds;
+        });
+        compactTpl = [tSheet, tHeaders, tBanner];
+    }
+
+    const collapsed = Array.from(appState.collapsedGroups || []);
+
+    return trimCompactTuple([
+        1, // format version
+        appState.dwgName || '',
+        appState.theme || 'white',
+        appState.sectionMode === 'split-all' ? 1 : 0,
+        appState.bridgeAlign === 'middle' ? 1 : (appState.bridgeAlign === 'bottom' ? 2 : 0),
+        appState.showGrid === false ? 0 : 1,
+        collapsed,
+        compactTpl,
+        st,
+        compactRows
+    ]);
+}
+
+function hydrateCompactEjdPayload(rawArr) {
+    if (!Array.isArray(rawArr) || rawArr[0] !== 1) {
+        throw new Error('Format .ejd tidak dikenali');
+    }
+    const st = Array.isArray(rawArr[8]) ? rawArr[8] : [''];
+    const lookup = (idx) => (typeof idx === 'number' && idx >= 0 && idx < st.length) ? String(st[idx] ?? '') : '';
+
+    const decodeMeta = (cMeta) => {
+        if (!Array.isArray(cMeta) || cMeta.length === 0) return null;
+        const meta = {};
+        EJD_META_KEYS.forEach((k, i) => {
+            const val = i < cMeta.length ? cMeta[i] : 0;
+            if (EJD_ARRAY_META_KEYS.has(k)) {
+                meta[k] = Array.isArray(val) ? val.map(lookup).filter(Boolean) : [];
+            } else {
+                meta[k] = typeof val === 'number' ? lookup(val) : '';
+            }
+        });
+        return meta;
+    };
+
+    const rawRows = Array.isArray(rawArr[9]) ? rawArr[9] : [];
+    const rows = rawRows.map((tup) => {
+        if (!Array.isArray(tup)) return null;
+        return {
+            id: generateId(),
+            termF: lookup(tup[0] || 0),
+            from: lookup(tup[1] || 0),
+            to: lookup(tup[2] || 0),
+            termR: lookup(tup[3] || 0),
+            wireColor: lookup(tup[4] || 0),
+            bridgeSpec: lookup(tup[5] || 0),
+            jDwg: lookup(tup[6] || 0),
+            completed: Boolean(tup[7]),
+            meta: decodeMeta(tup[8])
+        };
+    }).filter(Boolean);
+
+    let ppcsTemplate = null;
+    const rawTpl = rawArr[7];
+    if (Array.isArray(rawTpl) && Array.isArray(rawTpl[1])) {
+        ppcsTemplate = {
+            sheetName: lookup(rawTpl[0] || 0) || 'PPCS',
+            headers: rawTpl[1].map(lookup),
+            bannerRows: Array.isArray(rawTpl[2]) ? rawTpl[2].map((br) => (Array.isArray(br) ? br.map(lookup) : [])) : []
+        };
+    }
+
+    const theme = ['white', 'black', 'green', 'blueprint'].includes(rawArr[2]) ? rawArr[2] : 'white';
+    const sectionMode = rawArr[3] === 1 ? 'split-all' : 'merge';
+    const bridgeAlign = rawArr[4] === 1 ? 'middle' : (rawArr[4] === 2 ? 'bottom' : 'top');
+    const showGrid = rawArr[5] !== 0;
+    const collapsedGroups = Array.isArray(rawArr[6]) ? rawArr[6].map(String) : [];
+
+    return {
+        dwgName: String(rawArr[1] || ''),
+        theme,
+        sectionMode,
+        bridgeAlign,
+        showGrid,
+        collapsedGroups,
+        ppcsTemplate,
+        rows
+    };
+}
+
+async function encodeCompactEjdBytes() {
+    const payload = buildCompactEjdPayload();
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+
+    if (typeof CompressionStream === 'function') {
+        const cs = new CompressionStream('deflate-raw');
+        const writer = cs.writable.getWriter();
+        writer.write(jsonBytes);
+        writer.close();
+        const compressedBuf = await new Response(cs.readable).arrayBuffer();
+        const comp = new Uint8Array(compressedBuf);
+        const out = new Uint8Array(4 + comp.length);
+        out[0] = 0x45; // E
+        out[1] = 0x4A; // J
+        out[2] = 0x44; // D
+        out[3] = 0x31; // 1 (raw deflate)
+        out.set(comp, 4);
+        return out;
+    }
+
+    if (typeof JSZip !== 'undefined') {
+        const z = new JSZip();
+        z.file('d', jsonBytes);
+        const zBytes = await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+        const out = new Uint8Array(4 + zBytes.length);
+        out[0] = 0x45;
+        out[1] = 0x4A;
+        out[2] = 0x44;
+        out[3] = 0x5A; // Z (zip-deflate fallback)
+        out.set(zBytes, 4);
+        return out;
+    }
+
+    return jsonBytes;
+}
+
+async function decodeCompactEjdBytes(bytes) {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 2) {
+        throw new Error('File .ejd kosong atau rusak');
+    }
+    const isEjd1 = bytes.length >= 4 && bytes[0] === 0x45 && bytes[1] === 0x4A && bytes[2] === 0x44 && bytes[3] === 0x31;
+    const isEjdz = bytes.length >= 4 && bytes[0] === 0x45 && bytes[1] === 0x4A && bytes[2] === 0x44 && bytes[3] === 0x5A;
+
+    let jsonText = '';
+    if (isEjd1) {
+        const body = bytes.subarray(4);
+        if (typeof DecompressionStream === 'function') {
+            const ds = new DecompressionStream('deflate-raw');
+            const writer = ds.writable.getWriter();
+            writer.write(body);
+            writer.close();
+            const decompBuf = await new Response(ds.readable).arrayBuffer();
+            jsonText = new TextDecoder().decode(decompBuf);
+        } else {
+            throw new Error('Browser tidak mendukung DecompressionStream deflate-raw');
+        }
+    } else if (isEjdz) {
+        if (typeof JSZip === 'undefined') {
+            throw new Error('JSZip tidak tersedia untuk membuka .ejd');
+        }
+        const z = await JSZip.loadAsync(bytes.subarray(4));
+        const entry = z.file('d');
+        if (!entry) throw new Error('Data internal .ejd tidak ditemukan');
+        jsonText = await entry.async('string');
+    } else {
+        jsonText = new TextDecoder().decode(bytes);
+    }
+
+    const parsed = JSON.parse(jsonText);
+    return hydrateCompactEjdPayload(parsed);
+}
+
+function formatByteSize(byteCount) {
+    const b = Math.max(0, Number(byteCount) || 0);
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(2)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function exportEjdFile() {
+    if (appState.isExporting) {
+        showToast('SEDANG MEMPROSES EXPORT...');
+        return;
+    }
+    if (!hasAnyDrawingData()) {
+        showToast('CANVAS MASIH KOSONG');
+        return;
+    }
+
+    const filename = await promptExportFilename({
+        title: 'Save Project (.ejd)',
+        subtitle: 'Simpan seluruh drawing, tabel, PPCS metadata & status setting dalam 1 file ringkas',
+        ext: '.ejd'
+    });
+    if (!filename) return;
+
+    appState.isExporting = true;
+    try {
+        const ejdBytes = await encodeCompactEjdBytes();
+        const blob = new Blob([ejdBytes], { type: 'application/octet-stream' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2500);
+        showToast(`SAVED ${filename} (${formatByteSize(ejdBytes.length)})`);
+    } catch (err) {
+        console.error(err);
+        showToast('GAGAL MENYIMPAN FILE .EJD');
+    } finally {
+        appState.isExporting = false;
+    }
+}
+
+async function importEjdFileBytes(bytes, fileName = '', fallbackDwgName = '') {
+    const project = await decodeCompactEjdBytes(bytes);
+
+    appState.selectedSectionCode = null;
+    appState.selectedRowId = null;
+    appState.hoveredCctTarget = null;
+    appState.cctHoverTargets = [];
+    appState.ppcsTemplate = project.ppcsTemplate || null;
+    appState.sectionMode = project.sectionMode === 'split-all' ? 'split-all' : 'merge';
+    appState.bridgeAlign = ['top', 'middle', 'bottom'].includes(project.bridgeAlign) ? project.bridgeAlign : 'top';
+    appState.showGrid = project.showGrid !== false;
+
+    applyThemeToDocument(project.theme || 'white');
+    const gridCb = document.getElementById('toggleGridCheckbox');
+    if (gridCb) gridCb.checked = appState.showGrid;
+    syncSectionModeUI();
+    syncBridgeAlignUI();
+
+    setDwgName(project.dwgName || fallbackDwgName || extractBaseNameFromFilename(fileName), false);
+
+    appState.rows = project.rows.length > 0
+        ? project.rows
+        : [{ id: generateId(), termF: '', from: '', to: '', termR: '', wireColor: '', completed: false }];
+
+    appState.collapsedGroups = new Set(Array.isArray(project.collapsedGroups) ? project.collapsedGroups : []);
+    if (appState.collapsedGroups.size === 0 && appState.rows.length > 0) {
+        collapseAllTableGroups(false);
+    }
+
+    refreshUI();
+    fitView();
+    syncTableSearchHighlights();
+    syncTableSelectionHighlights();
+    saveWorkspaceToStorage();
+
+    const completedCount = appState.rows.filter((r) => Boolean(r.completed)).length;
+    showToast(`OPENED ${fileName || '.EJD'} (${appState.rows.length} CCT · ${completedCount} COMPLETE · ${formatByteSize(bytes.length)})`);
+}
+
 let saveWorkspaceTimer = null;
 
 function saveWorkspaceToStorage() {
@@ -6400,6 +7820,7 @@ function saveWorkspaceToStorage() {
             version: 1,
             dwgName: appState.dwgName || '',
             rows: appState.rows,
+            ppcsTemplate: appState.ppcsTemplate || null,
             theme: appState.theme,
             sectionMode: appState.sectionMode,
             bridgeAlign: appState.bridgeAlign,
@@ -6473,6 +7894,7 @@ function restoreWorkspaceFromStorage() {
 
     applyThemeToDocument(saved.theme || 'white');
     setDwgName(saved.dwgName || '', false);
+    appState.ppcsTemplate = (saved.ppcsTemplate && typeof saved.ppcsTemplate === 'object') ? saved.ppcsTemplate : null;
     appState.sectionMode = saved.sectionMode === 'split-all' ? 'split-all' : 'merge';
     appState.bridgeAlign = ['top', 'middle', 'bottom'].includes(saved.bridgeAlign) ? saved.bridgeAlign : 'top';
     appState.showGrid = saved.showGrid !== false;
@@ -6492,6 +7914,7 @@ function restoreWorkspaceFromStorage() {
             wireColor: String(r.wireColor ?? ''),
             bridgeSpec: r.bridgeSpec ? String(r.bridgeSpec) : '',
             jDwg: r.jDwg ? String(r.jDwg) : '',
+            completed: Boolean(r.completed),
             meta: r.meta && typeof r.meta === 'object' ? r.meta : null
         }));
 
@@ -6578,6 +8001,7 @@ function bindEvents() {
     });
     document.getElementById('excelFileInput')?.addEventListener('change', handleExcelUpload);
     document.getElementById('btnLoadSample')?.addEventListener('click', loadSampleDiagram);
+    document.getElementById('btnClearMarks')?.addEventListener('click', clearAllCompletedMarks);
     document.getElementById('btnClearAll')?.addEventListener('click', requestClearAllData);
 
     // Empty canvas start actions
@@ -6664,6 +8088,14 @@ function bindEvents() {
     document.getElementById('btnExportXlsx')?.addEventListener('click', () => {
         closeExportMenu();
         exportExcelPerSection();
+    });
+    document.getElementById('btnExportPpcs')?.addEventListener('click', () => {
+        closeExportMenu();
+        exportExcelPpcs();
+    });
+    document.getElementById('btnExportEjd')?.addEventListener('click', () => {
+        closeExportMenu();
+        exportEjdFile();
     });
     document.getElementById('btnExportPdf')?.addEventListener('click', () => {
         closeExportMenu();
@@ -6767,7 +8199,7 @@ function bindEvents() {
         },
         I: {
             type: 'action',
-            label: 'Import Excel/CSV',
+            label: 'Import Excel / CSV / .ejd',
             targetId: 'btnImportXls',
             run: () => document.getElementById('excelFileInput')?.click()
         },
@@ -6776,6 +8208,12 @@ function bindEvents() {
             label: 'Load Sample',
             targetId: 'btnLoadSample',
             run: loadSampleDiagram
+        },
+        R: {
+            type: 'action',
+            label: 'Clear All Marks',
+            targetId: 'btnClearMarks',
+            run: clearAllCompletedMarks
         },
         D: {
             type: 'action',
@@ -6812,6 +8250,18 @@ function bindEvents() {
                     label: 'Export XLSX',
                     targetId: 'btnExportXlsx',
                     run: () => { closeExportMenu(); exportExcelPerSection(); }
+                },
+                S: {
+                    type: 'action',
+                    label: 'Export Excel PPCS (.xlsx)',
+                    targetId: 'btnExportPpcs',
+                    run: () => { closeExportMenu(); exportExcelPpcs(); }
+                },
+                J: {
+                    type: 'action',
+                    label: 'Save Project (.ejd)',
+                    targetId: 'btnExportEjd',
+                    run: () => { closeExportMenu(); exportEjdFile(); }
                 },
                 P: {
                     type: 'action',
@@ -7000,15 +8450,18 @@ function bindEvents() {
             items: [
                 { desc: 'Ubah Nama DWG', keys: ['Alt', 'N'] },
                 { desc: 'Download Template Excel', keys: ['Alt', 'T'] },
-                { desc: 'Import File Excel / CSV', keys: ['Alt', 'I'] },
+                { desc: 'Import File Excel / CSV / .ejd', keys: ['Alt', 'I'] },
                 { desc: 'Load Sample PPCS', keys: ['Alt', 'L'] },
+                { desc: 'Clear All Marks (Checklist Complete)', keys: ['Alt', 'R'] },
                 { desc: 'Clear Canvas (Konfirmasi)', keys: ['Alt', 'D'] }
             ]
         },
         {
-            title: 'Export Drawing (Combo 3 Tombol)',
+            title: 'Export Drawing & Save .ejd (Combo 3 Tombol)',
             items: [
                 { desc: 'Export XLSX (Per Section)', keys: ['Alt', 'E', 'X'] },
+                { desc: 'Export Excel PPCS (.xlsx)', keys: ['Alt', 'E', 'S'] },
+                { desc: 'Save Project (.ejd)', keys: ['Alt', 'E', 'J'] },
                 { desc: 'Export PDF (Per Section)', keys: ['Alt', 'E', 'P'] },
                 { desc: 'Export PNG ZIP (Per Section)', keys: ['Alt', 'E', 'Z'] },
                 { desc: 'Export Canvas PNG', keys: ['Alt', 'E', 'C'] }
@@ -7541,10 +8994,26 @@ function bindEvents() {
             return;
         }
 
-        // Hover cursor feedback over clickable section tags, joint nodes, and terminal/point labels
+        // Hover cursor feedback & faint completion button over CCT label boxes
         if (e.target === canvas || e.target === canvasWrapper) {
-            const hit = findHitTargetAtClientPos(e.clientX, e.clientY);
-            canvasWrapper.classList.toggle('is-pointer', Boolean(hit));
+            const nextHover = findCctHoverTargetAtClientPos(e.clientX, e.clientY);
+            const prevHover = appState.hoveredCctTarget;
+            const hoverChanged =
+                (Boolean(prevHover) !== Boolean(nextHover)) ||
+                (prevHover && nextHover && (
+                    prevHover.rowId !== nextHover.rowId ||
+                    prevHover.side !== nextHover.side ||
+                    Boolean(prevHover.overBadge) !== Boolean(nextHover.overBadge)
+                ));
+            if (hoverChanged) {
+                appState.hoveredCctTarget = nextHover;
+                renderDiagram();
+            }
+            const hit = nextHover ? null : findHitTargetAtClientPos(e.clientX, e.clientY);
+            canvasWrapper.classList.toggle('is-pointer', Boolean(nextHover?.overBadge || hit));
+        } else if (appState.hoveredCctTarget) {
+            appState.hoveredCctTarget = null;
+            renderDiagram();
         }
     });
 
@@ -7552,13 +9021,31 @@ function bindEvents() {
         if (!appState.isDragging) return;
         const wasClick = !appState.dragMoved;
         appState.isDragging = false;
-        if (wasClick && (e.target === canvas || e.target === canvasWrapper)) {
+        if (wasClick && e.button === 0 && (e.target === canvas || e.target === canvasWrapper)) {
             handleCanvasClick(e.clientX, e.clientY);
+        }
+    });
+
+    canvasWrapper.addEventListener('contextmenu', (e) => {
+        const hoverHit = findCctHoverTargetAtClientPos(e.clientX, e.clientY);
+        if (hoverHit && hoverHit.rowId) {
+            e.preventDefault();
+            toggleRowCompleted(hoverHit.rowId);
+            return;
+        }
+        const hit = findHitTargetAtClientPos(e.clientX, e.clientY);
+        if (hit && hit.type === 'cct' && hit.rowId) {
+            e.preventDefault();
+            toggleRowCompleted(hit.rowId);
         }
     });
 
     canvasWrapper.addEventListener('mouseleave', () => {
         canvasWrapper.classList.remove('is-pointer');
+        if (appState.hoveredCctTarget) {
+            appState.hoveredCctTarget = null;
+            renderDiagram();
+        }
     });
 
     canvasWrapper.addEventListener('wheel', (e) => {

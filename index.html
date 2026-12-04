@@ -34,13 +34,13 @@
         </div>
 
         <div class="topbar-actions">
-            <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden-input">
+            <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv,.ejd" class="hidden-input">
             <div class="toolbar-group">
                 <button type="button" id="btnTemplateXls" class="btn-tool" title="Download Template Excel">
                     <i data-lucide="file-spreadsheet" class="icon-sm"></i>
                     <span class="btn-label-md">Template</span>
                 </button>
-                <button type="button" id="btnImportXls" class="btn-tool" title="Unggah File Excel / CSV">
+                <button type="button" id="btnImportXls" class="btn-tool" title="Unggah File Excel / CSV / .ejd">
                     <i data-lucide="upload" class="icon-sm"></i>
                     <span class="btn-label-md">Import</span>
                 </button>
@@ -49,6 +49,10 @@
             <div class="toolbar-group">
                 <button type="button" id="btnLoadSample" class="btn-tool" title="Muat Sample PPCS CSV">
                     Sample
+                </button>
+                <button type="button" id="btnClearMarks" class="btn-tool btn-clear-marks" title="Hapus semua tanda checklist (complete)">
+                    <i data-lucide="list-checks" class="icon-sm"></i>
+                    <span id="clearMarksLabel">Clear Marks</span>
                 </button>
                 <button type="button" id="btnClearAll" class="btn-tool btn-destructive" title="Bersihkan Canvas">
                     Clear
@@ -81,6 +85,15 @@
                         <i data-lucide="sheet" class="icon-sm"></i>
                         <span>Export XLSX (Per Section)</span>
                     </button>
+                    <button type="button" id="btnExportPpcs" class="kebab-item" role="menuitem">
+                        <i data-lucide="table-2" class="icon-sm"></i>
+                        <span>Export Excel PPCS (.xlsx)</span>
+                    </button>
+                    <button type="button" id="btnExportEjd" class="kebab-item" role="menuitem">
+                        <i data-lucide="file-archive" class="icon-sm"></i>
+                        <span>Save Project (.ejd)</span>
+                    </button>
+                    <div class="kebab-divider" role="separator"></div>
                     <button type="button" id="btnExportPdf" class="kebab-item" role="menuitem">
                         <i data-lucide="file-text" class="icon-sm"></i>
                         <span>Export PDF (Per Section)</span>
@@ -236,7 +249,7 @@
                     <div class="empty-hint-box">
                         <p class="empty-hint-title">Mulai Joint Drawing</p>
                         <p class="empty-hint-desc">
-                            Pilih template Excel, import file PPCS/CSV, atau muat sample drawing untuk memulai. Anda juga bisa langsung <strong>Ctrl+V</strong> di tabel.
+                            Pilih template Excel, import file PPCS/CSV/.ejd, atau muat sample drawing untuk memulai. Anda juga bisa langsung <strong>Ctrl+V</strong> di tabel.
                         </p>
                         <div class="empty-hint-actions">
                             <button type="button" id="btnEmptyTemplate" class="btn-tool">
@@ -245,7 +258,7 @@
                             </button>
                             <button type="button" id="btnEmptyImport" class="btn-export">
                                 <i data-lucide="upload" class="icon-sm"></i>
-                                <span>Import Excel / CSV</span>
+                                <span>Import Excel / .ejd</span>
                             </button>
                             <button type="button" id="btnEmptySample" class="btn-tool">
                                 <i data-lucide="sparkles" class="icon-sm"></i>
@@ -304,7 +317,7 @@
             </div>
             <div class="clear-save-callout">
                 <i data-lucide="alert-triangle" class="icon-sm"></i>
-                <span>Disarankan untuk save / export file XLSX, PDF, atau PNG sebelum menghapus.</span>
+                <span>Disarankan untuk save / export file XLSX, PPCS, .ejd, PDF, atau PNG sebelum menghapus.</span>
             </div>
             <div class="mac-modal-actions">
                 <button type="button" id="btnCancelClearModal" class="btn-tool">Batal</button>
