@@ -65,6 +65,11 @@
                 </select>
             </div>
             <span class="topbar-divider" aria-hidden="true"></span>
+            <button type="button" id="btnShortcutLegend" class="btn-tool" title="Daftar Shortcut Keyboard (Alt+K atau ?)">
+                <i data-lucide="keyboard" class="icon-sm"></i>
+                <span class="btn-label-md">Shortcuts</span>
+            </button>
+            <span class="topbar-divider" aria-hidden="true"></span>
             <div id="exportMenuWrapper" class="kebab-dropdown">
                 <button type="button" id="btnExportKebab" class="btn-export" aria-haspopup="true" aria-expanded="false" title="Menu Export Drawing">
                     <i data-lucide="more-vertical" class="icon-sm"></i>
@@ -327,6 +332,28 @@
             </div>
             <div class="mac-modal-actions">
                 <button type="button" id="btnCancelImportModal" class="btn-tool">Batalkan Import</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Excel-style Alt KeyTip Overlay & Command HUD -->
+    <div id="keytipOverlayLayer" class="keytip-overlay-layer hidden" aria-hidden="true"></div>
+    <div id="keytipHudBar" class="keytip-hud-bar hidden" role="status" aria-live="polite"></div>
+
+    <!-- Shortcut Legend Modal -->
+    <div id="shortcutLegendBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcutLegendTitle">
+        <div class="mac-modal shortcut-legend-modal">
+            <div class="mac-modal-header shortcut-legend-header">
+                <div>
+                    <h2 id="shortcutLegendTitle" class="mac-modal-title">Daftar Shortcut Keyboard</h2>
+                    <p class="mac-modal-subtitle">Tekan <strong>Alt</strong> untuk memunculkan badge KeyTip seperti Excel, lalu ketik kombinasi 2 atau 3 tombol.</p>
+                </div>
+                <button type="button" id="btnCloseShortcutLegendX" class="btn-vp" title="Tutup (Esc)">×</button>
+            </div>
+            <div id="shortcutLegendBody" class="shortcut-legend-body"></div>
+            <div class="mac-modal-actions">
+                <span class="shortcut-legend-tip font-mono-tech">Tip: Alt → Backspace untuk mundur · Esc untuk batal</span>
+                <button type="button" id="btnCloseShortcutLegend" class="btn-export">Tutup</button>
             </div>
         </div>
     </div>

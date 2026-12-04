@@ -1992,6 +1992,225 @@ select:focus-visible {
     transition: width 0.16s ease-out;
 }
 
+/* Excel-Style Alt KeyTip Badges & Sequence HUD */
+.keytip-overlay-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 90;
+}
+
+.keytip-badge {
+    position: fixed;
+    transform: translate(-50%, -50%);
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background-color: #111827;
+    color: #fde047;
+    border: 1.5px solid #facc15;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    transition: opacity 0.12s ease, transform 0.12s ease;
+    animation: keytipPop 0.14s var(--mac-ease) both;
+}
+
+.keytip-badge.is-prefix-match {
+    background-color: var(--mac-accent);
+    color: #ffffff;
+    border-color: #ffffff;
+    transform: translate(-50%, -50%) scale(1.1);
+}
+
+.keytip-badge.is-dimmed {
+    opacity: 0.22;
+}
+
+@keyframes keytipPop {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -40%) scale(0.84);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+    }
+}
+
+.keytip-hud-bar {
+    position: fixed;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 92;
+    max-width: min(92vw, 760px);
+    background-color: rgba(17, 24, 39, 0.94);
+    color: #f8fafc;
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    border-radius: 10px;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 11.5px;
+}
+
+.keytip-hud-path {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    color: #e2e8f0;
+}
+
+.keytip-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background-color: #1f2937;
+    border: 1px solid #475569;
+    color: #fde047;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.keytip-hud-choices {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-left: 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.keytip-choice-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.keytip-choice-chip:hover {
+    background-color: rgba(250, 204, 21, 0.22);
+    border-color: #facc15;
+}
+
+.keytip-hud-hint {
+    font-size: 11px;
+    color: #cbd5e1;
+}
+
+/* Shortcut Legend Modal */
+.shortcut-legend-modal {
+    max-width: 760px;
+    max-height: 84vh;
+}
+
+.shortcut-legend-header {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.shortcut-legend-body {
+    overflow-y: auto;
+    max-height: 58vh;
+    padding-right: 4px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+}
+
+.shortcut-group-card {
+    background-color: var(--mac-bg-surface);
+    border: 1px solid var(--mac-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.shortcut-group-title {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mac-ink-muted);
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--mac-border-subtle);
+}
+
+.shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--mac-ink-primary);
+}
+
+.shortcut-desc {
+    min-width: 0;
+    color: var(--mac-ink-secondary);
+}
+
+.shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+}
+
+.shortcut-keys .keytip-kbd {
+    background-color: var(--mac-bg-subtle);
+    border-color: var(--mac-border-strong);
+    color: var(--mac-ink-primary);
+    box-shadow: 0 1px 0 var(--mac-border);
+}
+
+.shortcut-keys-sep {
+    font-size: 10px;
+    color: var(--mac-ink-muted);
+}
+
+.shortcut-legend-tip {
+    margin-right: auto;
+    font-size: 11px;
+    color: var(--mac-ink-muted);
+}
+
 /* Reduced Motion Respect */
 @media (prefers-reduced-motion: reduce) {
     *,

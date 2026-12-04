@@ -86,7 +86,21 @@ const THEME_CANVAS_PALETTES = {
         casingInk: '#334155',
         accent: '#007aff',
         accentSoft: 'rgba(0, 122, 255, 0.14)',
-        accentHalo: 'rgba(0, 122, 255, 0.28)'
+        accentHalo: 'rgba(0, 122, 255, 0.28)',
+        tokens: {
+            term: '#0f172a',
+            acc: '#0f766e',
+            tube: '#7c3aed',
+            cctNo: '#dc2626',
+            length: '#b45309',
+            kind: '#1d4ed8',
+            size: '#15803d',
+            wireColor: '#be185d',
+            crossHeader: '#0369a1',
+            loopTag: '#7c3aed',
+            midTag: '#0369a1',
+            note: '#475569'
+        }
     },
     black: {
         bg: '#10141b',
@@ -104,7 +118,21 @@ const THEME_CANVAS_PALETTES = {
         casingInk: '#cbd5e1',
         accent: '#38bdf8',
         accentSoft: 'rgba(56, 189, 248, 0.16)',
-        accentHalo: 'rgba(56, 189, 248, 0.34)'
+        accentHalo: 'rgba(56, 189, 248, 0.34)',
+        tokens: {
+            term: '#f8fafc',
+            acc: '#2dd4bf',
+            tube: '#c084fc',
+            cctNo: '#fb7185',
+            length: '#fbbf24',
+            kind: '#60a5fa',
+            size: '#4ade80',
+            wireColor: '#f472b6',
+            crossHeader: '#38bdf8',
+            loopTag: '#c084fc',
+            midTag: '#38bdf8',
+            note: '#94a3b8'
+        }
     },
     green: {
         bg: '#114b36',
@@ -122,7 +150,21 @@ const THEME_CANVAS_PALETTES = {
         casingInk: '#ecfdf5',
         accent: '#34d399',
         accentSoft: 'rgba(52, 211, 153, 0.18)',
-        accentHalo: 'rgba(52, 211, 153, 0.36)'
+        accentHalo: 'rgba(52, 211, 153, 0.36)',
+        tokens: {
+            term: '#ffffff',
+            acc: '#5eead4',
+            tube: '#ddd6fe',
+            cctNo: '#fca5a5',
+            length: '#fde047',
+            kind: '#7dd3fc',
+            size: '#bef264',
+            wireColor: '#f9a8d4',
+            crossHeader: '#38bdf8',
+            loopTag: '#e9d5ff',
+            midTag: '#67e8f9',
+            note: '#a7f3d0'
+        }
     },
     blueprint: {
         bg: '#0c3c78',
@@ -140,7 +182,21 @@ const THEME_CANVAS_PALETTES = {
         casingInk: '#f0f9ff',
         accent: '#38bdf8',
         accentSoft: 'rgba(56, 189, 248, 0.2)',
-        accentHalo: 'rgba(56, 189, 248, 0.38)'
+        accentHalo: 'rgba(56, 189, 248, 0.38)',
+        tokens: {
+            term: '#ffffff',
+            acc: '#2dd4bf',
+            tube: '#d8b4fe',
+            cctNo: '#fda4af',
+            length: '#fde047',
+            kind: '#7dd3fc',
+            size: '#6ee7b7',
+            wireColor: '#f472b6',
+            crossHeader: '#67e8f9',
+            loopTag: '#ddd6fe',
+            midTag: '#67e8f9',
+            note: '#bae6fd'
+        }
     }
 };
 
@@ -405,29 +461,259 @@ function normalizeAndSwapJointTerminal(row) {
     return row;
 }
 
-function extractJointTermAndSpec(rawText) {
+const KNOWN_WIRE_KINDS_RE = /^(?:AESSX|AVSS|AVS|AEX|AV|CAVS|CIVUS|TXL|GXL|FLRY|SXL|TVSS|HFSSX|AESSXF|AVSSF|AVX|CIVUS-F|APEXBS|PEXBS|AVSSCS|CCA\d*)$/i;
+const WIRE_SIZE_TOKEN_RE = /^\d+(?:\.\d+)?f?(?:sq|mm2?)?$/i;
+
+function isWireKindToken(tok) {
+    const clean = String(tok || '').trim();
+    if (!clean) return false;
+    return KNOWN_WIRE_KINDS_RE.test(clean);
+}
+
+function isTubeSpecLine(line, meta = null) {
+    const trimmed = String(line || '').trim();
+    if (!trimmed) return false;
+    if (meta) {
+        const allTubes = [...(meta.tubeF || []), ...(meta.tubeR || [])];
+        if (allTubes.includes(trimmed)) return true;
+    }
+    return /^(?:ES[-A-Z0-9._]*|SH[\s-]?TUBE\b|TUBE\b|SLEEVE\b|COT\b|VO\b|CORR\b|HST\b|PVC[\s-]?TUBE\b|VINYL[\s-]?TUBE\b|CAP[\s-]?HW\b)/i.test(trimmed)
+        || /\b(?:SH[\s-]?TUBE|ES-CAP|ES\d{3,}|TUBE\s+D\d)\b/i.test(trimmed);
+}
+
+function parseWireSpecLineTokens(line, meta = null) {
+    const trimmed = String(line || '').trim();
+    if (!trimmed || isTubeSpecLine(trimmed, meta)) return null;
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    if (words.length < 2) return null;
+
+    if (meta && meta.kind && meta.size) {
+        const expected = [meta.kind, meta.size, meta.color].filter(Boolean).join(' ').toUpperCase();
+        if (trimmed.toUpperCase() === expected) {
+            const toks = [
+                { text: meta.kind, role: 'kind' },
+                { text: meta.size, role: 'size' }
+            ];
+            if (meta.color) toks.push({ text: meta.color, role: 'wireColor' });
+            return toks;
+        }
+    }
+
+    const w0 = words[0];
+    const w1 = words[1];
+    const restColor = words.slice(2).join(' ');
+    const looksLikeKind = isWireKindToken(w0) || (/^[A-Z]{2,9}\d*$/i.test(w0) && WIRE_SIZE_TOKEN_RE.test(w1) && Boolean(restColor));
+    if (!looksLikeKind || !WIRE_SIZE_TOKEN_RE.test(w1)) return null;
+
+    // Avoid mistaking numeric CCT + length for wire kind+size unless restColor exists or w0 is an explicit wire kind
+    if (!isWireKindToken(w0) && !restColor) return null;
+
+    const toks = [
+        { text: w0, role: 'kind' },
+        { text: w1, role: 'size' }
+    ];
+    if (restColor) {
+        toks.push({ text: restColor, role: 'wireColor' });
+    }
+    return toks;
+}
+
+function parseCctLenLineTokens(line, meta = null) {
+    const trimmed = String(line || '').trim();
+    if (!trimmed || isTubeSpecLine(trimmed, meta) || parseWireSpecLineTokens(trimmed, meta)) return null;
+
+    if (/^L\s*=\s*\d+(?:\.\d+)?$/i.test(trimmed)) {
+        return [{ text: trimmed, role: 'length' }];
+    }
+
+    if (meta && (meta.cct || meta.len)) {
+        const expected = [meta.cct, meta.len].filter(Boolean).join(' ').toUpperCase();
+        if (trimmed.toUpperCase() === expected) {
+            const toks = [];
+            if (meta.cct) toks.push({ text: meta.cct, role: 'cctNo' });
+            if (meta.len) toks.push({ text: meta.len, role: 'length' });
+            return toks.length > 0 ? toks : null;
+        }
+    }
+
+    const m = trimmed.match(/^([A-Z0-9_~./-]{1,22})\s+(?:L\s*=\s*)?(\d+(?:\.\d+)?)$/i);
+    if (m) {
+        const cctTok = m[1];
+        const lenTok = trimmed.split(/\s+/).slice(1).join(' ');
+        if (!isWireKindToken(cctTok) && !isJointTerminalName(cctTok)) {
+            return [
+                { text: cctTok, role: 'cctNo' },
+                { text: lenTok, role: 'length' }
+            ];
+        }
+    }
+    return null;
+}
+
+function extractWireSpecLinesFromRow(row) {
+    if (!row) return '';
+    const scanText = (txt) => {
+        const out = [];
+        String(txt || '')
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .forEach((ln) => {
+                if (parseCctLenLineTokens(ln, row.meta) || parseWireSpecLineTokens(ln, row.meta)) {
+                    if (!out.includes(ln)) out.push(ln);
+                }
+            });
+        return out;
+    };
+    const fromF = scanText(row.termF);
+    if (fromF.length > 0) return fromF.join('\n');
+    const fromR = scanText(row.termR);
+    if (fromR.length > 0) return fromR.join('\n');
+    return String(row.bridgeSpec || '').trim();
+}
+
+function tokenizeCanvasLines(lines, row = null, opts = {}) {
+    const meta = row?.meta || null;
+    const side = opts.side || 'F';
+    const isCrossSection = Boolean(opts.isCrossSection);
+    const termSet = new Set(meta ? (side === 'R' ? (meta.termR || []) : (side === 'F' ? (meta.termF || []) : [...(meta.termF || []), ...(meta.termR || [])])) : []);
+    const accSet = new Set(meta ? (side === 'R' ? (meta.accR || []) : (side === 'F' ? (meta.accF || []) : [...(meta.accF || []), ...(meta.accR || [])])) : []);
+    const noteSet = new Set(meta ? (side === 'R' ? (meta.noteR || []) : (side === 'F' ? (meta.noteF || []) : [...(meta.noteF || []), ...(meta.noteR || [])])) : []);
+    let seenTerm = side === 'jointSpec';
+
+    return (Array.isArray(lines) ? lines : String(lines || '').split('\n'))
+        .map((raw) => String(raw || '').trim())
+        .filter(Boolean)
+        .map((line, idx) => {
+            if (isCrossSection && idx === 0 && /^(?:TO|FROM)\s+J\d+/i.test(line)) {
+                return [{ text: line, role: 'crossHeader' }];
+            }
+            if (line === '[LOOP]') {
+                return [{ text: line, role: 'loopTag' }];
+            }
+            if (line === '[MID-STRIP]') {
+                return [{ text: line, role: 'midTag' }];
+            }
+            if (isTubeSpecLine(line, meta)) {
+                return [{ text: line, role: 'tube' }];
+            }
+            const wireToks = parseWireSpecLineTokens(line, meta);
+            if (wireToks) {
+                return wireToks;
+            }
+            const cctLenToks = parseCctLenLineTokens(line, meta);
+            if (cctLenToks) {
+                return cctLenToks;
+            }
+            if (accSet.has(line)) {
+                return [{ text: line, role: 'acc' }];
+            }
+            if (noteSet.has(line)) {
+                return [{ text: line, role: 'note' }];
+            }
+            if (termSet.has(line)) {
+                seenTerm = true;
+                return [{ text: line, role: 'term' }];
+            }
+            if (!seenTerm) {
+                seenTerm = true;
+                return [{ text: line, role: 'term' }];
+            }
+            return [{ text: line, role: 'acc' }];
+        });
+}
+
+function getTokenCanvasFont(role, baseSize = 12, baseWeight = '500') {
+    const family = '"Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    if (role === 'cctNo' || role === 'crossHeader' || role === 'loopTag' || role === 'midTag') {
+        return `700 ${baseSize}px ${family}`;
+    }
+    if (role === 'term' && Number(baseWeight) < 600) {
+        return `600 ${baseSize}px ${family}`;
+    }
+    return `${baseWeight} ${baseSize}px ${family}`;
+}
+
+function drawColoredTextTokensLine(tokens, anchorX, y, align = 'left', baseSize = 12, pal = getCanvasThemePalette(), baseWeight = '500') {
+    if (!tokens || tokens.length === 0) return;
+    const tokenColors = pal.tokens || {};
+    ctx.save();
+    ctx.textBaseline = 'middle';
+
+    if (tokens.length === 1) {
+        const tok = tokens[0];
+        ctx.font = getTokenCanvasFont(tok.role, baseSize, baseWeight);
+        ctx.fillStyle = tokenColors[tok.role] || pal.ink;
+        ctx.textAlign = align;
+        ctx.fillText(tok.text, anchorX, y);
+        ctx.restore();
+        return;
+    }
+
+    ctx.font = getTokenCanvasFont('kind', baseSize, baseWeight);
+    const spaceW = ctx.measureText(' ').width;
+    const measured = tokens.map((tok) => {
+        const font = getTokenCanvasFont(tok.role, baseSize, baseWeight);
+        ctx.font = font;
+        return {
+            ...tok,
+            font,
+            w: ctx.measureText(tok.text).width
+        };
+    });
+
+    const totalW = measured.reduce((sum, m) => sum + m.w, 0) + Math.max(0, measured.length - 1) * spaceW;
+    let curX = anchorX;
+    if (align === 'right') {
+        curX = anchorX - totalW;
+    } else if (align === 'center') {
+        curX = anchorX - totalW / 2;
+    }
+
+    ctx.textAlign = 'left';
+    measured.forEach((m, i) => {
+        ctx.font = m.font;
+        ctx.fillStyle = tokenColors[m.role] || pal.ink;
+        ctx.fillText(m.text, curX, y);
+        curX += m.w + (i < measured.length - 1 ? spaceW : 0);
+    });
+    ctx.restore();
+}
+
+function extractJointTermAndSpec(rawText, meta = null) {
     const lines = String(rawText || '')
         .split('\n')
         .map((l) => l.trim())
-        .filter(Boolean);
+        .filter(Boolean)
+        .filter((ln) => {
+            if (ln === '[LOOP]' || ln === '[MID-STRIP]' || /^(?:TO|FROM)\s+J\d+/i.test(ln)) return false;
+            if (parseCctLenLineTokens(ln, meta) || parseWireSpecLineTokens(ln, meta)) return false;
+            return true;
+        });
+    if (lines.length > 0 && isTubeSpecLine(lines[0], meta)) {
+        return {
+            terminal: 'B1',
+            spec: lines.join('\n')
+        };
+    }
     return {
         terminal: lines[0] || 'B1',
         spec: lines.slice(1).join('\n')
     };
 }
 
-function assignJointSideText(tokens, rawText, ensureFn, isExplicit) {
+function assignJointSideText(tokens, rawText, ensureFn, isExplicit, meta = null, explicitRowId = null) {
     if (tokens.length <= 1) {
-        tokens.forEach((tok) => ensureFn(tok, rawText, isExplicit));
+        tokens.forEach((tok) => ensureFn(tok, rawText, isExplicit, explicitRowId, meta));
         return;
     }
-    const lines = String(rawText || '').split('\n');
-    const firstParts = (lines[0] || '').split(',').map((s) => s.trim()).filter(Boolean);
-    const restSpec = lines.slice(1).join('\n');
+    const parsedClean = extractJointTermAndSpec(rawText, meta);
+    const firstParts = String(parsedClean.terminal || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const restSpec = parsedClean.spec;
     tokens.forEach((tok, idx) => {
-        const term = firstParts.length === tokens.length ? firstParts[idx] : (lines[0] || '').trim();
+        const term = firstParts.length === tokens.length ? firstParts[idx] : parsedClean.terminal;
         const combined = [term, restSpec].filter(Boolean).join('\n');
-        ensureFn(tok, combined, isExplicit);
+        ensureFn(tok, combined, isExplicit, explicitRowId, meta);
     });
 }
 
@@ -436,14 +722,15 @@ function parseTableModel() {
     const wireRows = [];
     let currentContextJointCode = null;
 
-    function ensureJoint(code, jointSideText, isExplicit = false, explicitRowId = null) {
+    function ensureJoint(code, jointSideText, isExplicit = false, explicitRowId = null, meta = null) {
         if (!code) return null;
         if (!jointsMap.has(code)) {
-            const parsed = jointSideText ? extractJointTermAndSpec(jointSideText) : { terminal: 'B1', spec: '' };
+            const parsed = jointSideText ? extractJointTermAndSpec(jointSideText, meta) : { terminal: 'B1', spec: '' };
             jointsMap.set(code, {
                 code,
                 terminal: parsed.terminal,
                 spec: parsed.spec,
+                meta: meta || null,
                 isExplicit,
                 centerRowId: isExplicit ? explicitRowId : null,
                 incoming: [],
@@ -454,18 +741,21 @@ function parseTableModel() {
             });
         } else {
             const existing = jointsMap.get(code);
+            if (!existing.meta && meta) existing.meta = meta;
             if (isExplicit && explicitRowId && !existing.centerRowId) {
                 existing.centerRowId = explicitRowId;
             }
             if (isExplicit && !existing.isExplicit && jointSideText) {
-                const parsed = extractJointTermAndSpec(jointSideText);
+                const parsed = extractJointTermAndSpec(jointSideText, meta);
                 existing.terminal = parsed.terminal;
                 existing.spec = parsed.spec;
+                existing.meta = meta || existing.meta;
                 existing.isExplicit = true;
             } else if (!existing.isExplicit && jointSideText && existing.terminal === 'B1') {
-                const parsed = extractJointTermAndSpec(jointSideText);
+                const parsed = extractJointTermAndSpec(jointSideText, meta);
                 existing.terminal = parsed.terminal;
                 if (!existing.spec && parsed.spec) existing.spec = parsed.spec;
+                if (meta) existing.meta = meta;
             }
         }
         return jointsMap.get(code);
@@ -481,26 +771,28 @@ function parseTableModel() {
         const wireColor = (row.wireColor || '').trim();
         const bridgeSpec = (row.bridgeSpec || '').trim();
         const jDwg = (row.jDwg || '').trim().toUpperCase();
+        const meta = row.meta || null;
 
         if (f && t && f === t) {
             if (isSelfLoopRow(row)) {
                 const fTokens = splitEndpointTokens(f);
-                assignJointSideText(fTokens, termF || termR, ensureJoint, false);
+                assignJointSideText(fTokens, termF || termR, ensureJoint, false, meta);
                 currentContextJointCode = fTokens[0] || f;
                 wireRows.push({
                     id: row.id,
                     termF,
                     termR,
                     wireColor,
-                    bridgeSpec,
+                    bridgeSpec: extractWireSpecLinesFromRow(row) || bridgeSpec,
                     jDwg,
+                    meta,
                     from: f,
                     to: t,
                     contextJoint: currentContextJointCode,
                     isSelfLoop: true
                 });
             } else {
-                ensureJoint(f, termF || termR, true, row.id);
+                ensureJoint(f, termF || termR, true, row.id, meta);
                 currentContextJointCode = f;
             }
         } else if (f || t || termF || termR) {
@@ -509,8 +801,9 @@ function parseTableModel() {
                 termF,
                 termR,
                 wireColor,
-                bridgeSpec,
+                bridgeSpec: extractWireSpecLinesFromRow(row) || bridgeSpec,
                 jDwg,
+                meta,
                 from: f,
                 to: t,
                 contextJoint: currentContextJointCode,
@@ -527,10 +820,10 @@ function parseTableModel() {
         const tAllJoints = tTokens.length > 0 && tTokens.every(isJointCode);
 
         if (fAllJoints) {
-            assignJointSideText(fTokens, w.termF, ensureJoint, false);
+            assignJointSideText(fTokens, w.termF, ensureJoint, false, w.meta);
         }
         if (tAllJoints) {
-            assignJointSideText(tTokens, w.termR, ensureJoint, false);
+            assignJointSideText(tTokens, w.termR, ensureJoint, false, w.meta);
         }
         if (w.jDwg) {
             splitEndpointTokens(w.jDwg).forEach((jd) => {
@@ -585,7 +878,7 @@ function parseTableModel() {
                 commaSectionPairs.push(toJoints);
                 stackSiblingPairs.push(toJoints);
             }
-            const extraSpec = (w.bridgeSpec || '').trim();
+            const extraSpec = (extractWireSpecLinesFromRow(w) || w.bridgeSpec || '').trim();
             fromJoints.forEach((jf) => {
                 toJoints.forEach((jt) => {
                     if (jf === jt) {
@@ -614,7 +907,7 @@ function parseTableModel() {
                             isCrossSection: true
                         });
                     } else {
-                        jointsMap.get(jf).bridges.push({ ...w, from: jf, to: jt });
+                        jointsMap.get(jf).bridges.push({ ...w, from: jf, to: jt, bridgeSpec: extraSpec });
                     }
                 });
             });
@@ -770,10 +1063,13 @@ function isSelfLoopRow(row) {
     const termR = (row.termR || '').trim();
     const wireColor = (row.wireColor || '').trim();
     const bridgeSpec = (row.bridgeSpec || '').trim();
-    return Boolean(bridgeSpec || wireColor || (termF && termR));
+    const hasLiveWire = Boolean(extractWireSpecLinesFromRow(row));
+    return Boolean(bridgeSpec || wireColor || hasLiveWire || (termF && termR));
 }
 
 function getSelfLoopDisplaySpec(w) {
+    const liveWire = extractWireSpecLinesFromRow(w);
+    if (liveWire) return liveWire;
     const bs = (w.bridgeSpec || '').trim();
     if (bs) return bs;
     const fLines = (w.termF || '').split('\n').map((s) => s.trim()).filter(Boolean);
@@ -1197,6 +1493,20 @@ function switchFromTo(rowId) {
     const tempTerm = row.termF;
     row.termF = row.termR;
     row.termR = tempTerm;
+
+    if (row.meta && typeof row.meta === 'object') {
+        row.meta = {
+            ...row.meta,
+            termF: row.meta.termR || [],
+            termR: row.meta.termF || [],
+            accF: row.meta.accR || [],
+            accR: row.meta.accF || [],
+            tubeF: row.meta.tubeR || [],
+            tubeR: row.meta.tubeF || [],
+            noteF: row.meta.noteR || [],
+            noteR: row.meta.noteF || []
+        };
+    }
 
     appState.selectedRowId = rowId;
     appState.activeSwapAnim = {
@@ -1646,10 +1956,16 @@ function detectHeaderlessPpcsLayout(matrix) {
         jDwgIdx: bestFromIdx + 9 < maxCols ? bestFromIdx + 9 : -1,
         termFIdx: bestFromIdx + 14 < maxCols ? bestFromIdx + 14 : -1,
         noteFIdx: bestFromIdx + 15 < maxCols ? bestFromIdx + 15 : -1,
+        accF1Idx: bestFromIdx + 17 < maxCols ? bestFromIdx + 17 : -1,
+        accF2Idx: bestFromIdx + 18 < maxCols ? bestFromIdx + 18 : -1,
         tubeFIdx: bestFromIdx + 19 < maxCols ? bestFromIdx + 19 : -1,
+        tubeF2Idx: -1,
         termRIdx: bestFromIdx + 21 < maxCols ? bestFromIdx + 21 : -1,
         noteRIdx: bestFromIdx + 22 < maxCols ? bestFromIdx + 22 : -1,
+        accR1Idx: bestFromIdx + 24 < maxCols ? bestFromIdx + 24 : -1,
+        accR2Idx: bestFromIdx + 25 < maxCols ? bestFromIdx + 25 : -1,
         tubeRIdx: bestFromIdx + 26 < maxCols ? bestFromIdx + 26 : -1,
+        tubeR2Idx: -1,
         legacyTermIdx: -1,
         isPPCSFormat: true,
         formatLabel: 'PPCS'
@@ -1702,7 +2018,13 @@ function detectSimpleTablePaste(matrix) {
             wireIdx: -1,
             lenIdx: -1,
             tubeFIdx: -1,
+            tubeF2Idx: -1,
             tubeRIdx: -1,
+            tubeR2Idx: -1,
+            accF1Idx: -1,
+            accF2Idx: -1,
+            accR1Idx: -1,
+            accR2Idx: -1,
             noteFIdx: -1,
             noteRIdx: -1,
             legacyTermIdx: -1,
@@ -1726,7 +2048,13 @@ function detectSimpleTablePaste(matrix) {
             wireIdx: -1,
             lenIdx: -1,
             tubeFIdx: -1,
+            tubeF2Idx: -1,
             tubeRIdx: -1,
+            tubeR2Idx: -1,
+            accF1Idx: -1,
+            accF2Idx: -1,
+            accR1Idx: -1,
+            accR2Idx: -1,
             noteFIdx: -1,
             noteRIdx: -1,
             legacyTermIdx: -1,
@@ -1793,8 +2121,14 @@ function findSpreadsheetLayout(matrix, allowHeaderlessFallback = false) {
                 kindIdx,
                 sizeIdx,
                 colorIdx,
-                tubeFIdx: findCol(['TUBE-F1', 'TUBE-F', 'TUBE F1']),
-                tubeRIdx: findCol(['TUBE-R1', 'TUBE-R', 'TUBE R1']),
+                tubeFIdx: findCol(['TUBE-F1', 'TUBE-F', 'TUBE F1', 'TUBEF1']),
+                tubeF2Idx: findCol(['TUBE-F2', 'TUBE F2', 'TUBEF2']),
+                tubeRIdx: findCol(['TUBE-R1', 'TUBE-R', 'TUBE R1', 'TUBER1']),
+                tubeR2Idx: findCol(['TUBE-R2', 'TUBE R2', 'TUBER2']),
+                accF1Idx: findCol(['ACC-F1', 'ACCF1', 'ACC F1', 'ACC-F', 'ACCF']),
+                accF2Idx: findCol(['ACC-F2', 'ACCF2', 'ACC F2']),
+                accR1Idx: findCol(['ACC-R1', 'ACCR1', 'ACC R1', 'ACC-R', 'ACCR']),
+                accR2Idx: findCol(['ACC-R2', 'ACCR2', 'ACC R2']),
                 noteFIdx: findCol(['NOTE-F', 'NOTE F']),
                 noteRIdx: findCol(['NOTE-R', 'NOTE R', 'NOTE-P']),
                 isPPCSFormat,
@@ -1825,7 +2159,13 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
         sizeIdx,
         colorIdx,
         tubeFIdx,
+        tubeF2Idx = -1,
         tubeRIdx,
+        tubeR2Idx = -1,
+        accF1Idx = -1,
+        accF2Idx = -1,
+        accR1Idx = -1,
+        accR2Idx = -1,
         noteFIdx,
         noteRIdx,
         isPPCSFormat
@@ -1853,6 +2193,7 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
     let termR = termRIdx !== -1 ? cleanCellStr(rowCells[termRIdx]) : '';
     let wireColor = colorIdx !== -1 ? cleanCellStr(rowCells[colorIdx]) : '';
     let bridgeSpec = '';
+    let rowMeta = null;
 
     const swapTermSides = shouldSwapTerminalSides(from, to, termF, termR);
     if (swapTermSides) {
@@ -1864,34 +2205,41 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
     if (isPPCSFormat) {
         const cct = cctIdx !== -1 ? cleanCellStr(rowCells[cctIdx]) : '';
         const cLen = lenIdx !== -1 ? cleanCellStr(rowCells[lenIdx]) : '';
-        const wire = wireIdx !== -1
-            ? cleanCellStr(rowCells[wireIdx])
-            : [
-                kindIdx !== -1 ? cleanCellStr(rowCells[kindIdx]) : '',
-                sizeIdx !== -1 ? cleanCellStr(rowCells[sizeIdx]) : '',
-                wireColor
-            ].filter(Boolean).join(' ');
+        let kind = kindIdx !== -1 ? cleanCellStr(rowCells[kindIdx]) : '';
+        let size = sizeIdx !== -1 ? cleanCellStr(rowCells[sizeIdx]) : '';
+        const wireColVal = wireIdx !== -1 ? cleanCellStr(rowCells[wireIdx]) : '';
+        const wireCombined = [kind, size, wireColor].filter(Boolean).join(' ');
+        const wire = wireCombined || wireColVal;
 
-        if (!wireColor && wire) {
-            const wireTokens = wire.split(/\s+/).filter(Boolean);
-            const lastToken = wireTokens[wireTokens.length - 1];
-            if (lastToken && parseWireColorSpec(lastToken).matched) {
-                wireColor = lastToken;
+        if ((!kind || !size || !wireColor) && wireColVal) {
+            const wParts = wireColVal.split(/\s+/).filter(Boolean);
+            if (!kind && wParts[0]) kind = wParts[0];
+            if (!size && wParts[1] && WIRE_SIZE_TOKEN_RE.test(wParts[1])) size = wParts[1];
+            if (!wireColor && wParts.length >= 2) {
+                const candidateColor = wParts.slice(2).join(' ') || wParts[wParts.length - 1];
+                if (candidateColor && parseWireColorSpec(candidateColor).matched) {
+                    wireColor = candidateColor;
+                }
             }
         }
 
+        let accF1 = accF1Idx !== -1 ? cleanCellStr(rowCells[accF1Idx]) : '';
+        let accF2 = accF2Idx !== -1 ? cleanCellStr(rowCells[accF2Idx]) : '';
+        let accR1 = accR1Idx !== -1 ? cleanCellStr(rowCells[accR1Idx]) : '';
+        let accR2 = accR2Idx !== -1 ? cleanCellStr(rowCells[accR2Idx]) : '';
         let tubeF = tubeFIdx !== -1 ? cleanCellStr(rowCells[tubeFIdx]) : '';
+        let tubeF2 = tubeF2Idx !== -1 ? cleanCellStr(rowCells[tubeF2Idx]) : '';
         let tubeR = tubeRIdx !== -1 ? cleanCellStr(rowCells[tubeRIdx]) : '';
+        let tubeR2 = tubeR2Idx !== -1 ? cleanCellStr(rowCells[tubeR2Idx]) : '';
         let noteF = noteFIdx !== -1 ? cleanCellStr(rowCells[noteFIdx]) : '';
         let noteR = noteRIdx !== -1 ? cleanCellStr(rowCells[noteRIdx]) : '';
 
         if (swapTermSides) {
-            const tmpTube = tubeF;
-            tubeF = tubeR;
-            tubeR = tmpTube;
-            const tmpNote = noteF;
-            noteF = noteR;
-            noteR = tmpNote;
+            [accF1, accR1] = [accR1, accF1];
+            [accF2, accR2] = [accR2, accF2];
+            [tubeF, tubeR] = [tubeR, tubeF];
+            [tubeF2, tubeR2] = [tubeR2, tubeF2];
+            [noteF, noteR] = [noteR, noteF];
         }
 
         const cctLenLine = [cct, cLen].filter(Boolean).join(' ');
@@ -1900,11 +2248,23 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
         const fromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
         const toIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
 
-        const fParts = [termF, tubeF, noteF].filter(Boolean);
-        const rParts = [termR, tubeR, noteR].filter(Boolean);
+        const fAccs = [accF1, accF2].filter(Boolean);
+        const rAccs = [accR1, accR2].filter(Boolean);
+        const fTubes = [tubeF, tubeF2].filter(Boolean);
+        const rTubes = [tubeR, tubeR2].filter(Boolean);
+        const fNotes = [noteF].filter(Boolean);
+        const rNotes = [noteR].filter(Boolean);
+
+        const origTermF = termF;
+        const origTermR = termR;
+
+        const fParts = [termF, ...fAccs, ...fTubes, ...fNotes].filter(Boolean);
+        const rParts = [termR, ...rAccs, ...rTubes, ...rNotes].filter(Boolean);
 
         if (fromIsJoint && toIsJoint) {
             bridgeSpec = wireLines.join('\n');
+            // Write CCT No, Length, Kind/Size/Color visibly into the CCT Table for J-J & Self-Loop rows too
+            fParts.push(...wireLines);
         } else if (toIsJoint && !fromIsJoint) {
             fParts.push(...wireLines);
         } else if (fromIsJoint && !toIsJoint) {
@@ -1915,6 +2275,22 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
 
         termF = fParts.join('\n');
         termR = rParts.join('\n');
+
+        rowMeta = {
+            cct,
+            len: cLen,
+            kind,
+            size,
+            color: wireColor,
+            termF: origTermF ? origTermF.split('\n').map((s) => s.trim()).filter(Boolean) : [],
+            accF: fAccs,
+            tubeF: fTubes,
+            noteF: fNotes,
+            termR: origTermR ? origTermR.split('\n').map((s) => s.trim()).filter(Boolean) : [],
+            accR: rAccs,
+            tubeR: rTubes,
+            noteR: rNotes
+        };
     } else if (termFIdx === -1 && termRIdx === -1 && legacyTermIdx !== -1) {
         const legacyVal = cleanCellStr(rowCells[legacyTermIdx]);
         const fromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
@@ -1934,7 +2310,8 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
         termR,
         wireColor,
         bridgeSpec,
-        jDwg: effectiveJDwg
+        jDwg: effectiveJDwg,
+        meta: rowMeta
     };
 }
 
@@ -2631,7 +3008,7 @@ function measureTextWidthPx(textOrLines, font) {
     if (nonEmpty.length === 0) return 0;
 
     if (!ctx || typeof ctx.measureText !== 'function') {
-        return Math.ceil(Math.max(...nonEmpty.map((l) => l.length * 7.5)) * 1.04 + 4);
+        return Math.ceil(Math.max(...nonEmpty.map((l) => l.length * 7.5)) * 1.06 + 6);
     }
 
     ctx.save();
@@ -2642,7 +3019,7 @@ function measureTextWidthPx(textOrLines, font) {
         if (w > maxW) maxW = w;
     });
     ctx.restore();
-    return Math.ceil(maxW * 1.04 + 4);
+    return Math.ceil(maxW * 1.06 + 6);
 }
 
 function getJointBoxWidth(joint) {
@@ -3075,7 +3452,7 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
             const colL = Math.min(colA, colB);
             const colR = Math.max(colA, colB);
             const pairId = `${leftCode}|${rightCode}`;
-            const bridgeText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
+            const bridgeText = extractWireSpecLinesFromRow(b);
 
             rawBridges.push({
                 bridge: b,
@@ -3426,7 +3803,7 @@ function buildClusterGridLayout(clusters) {
                 j.bridges.forEach((b) => {
                     const cTo = jointColIdx.get(b.to);
                     if ((cFrom === c - 1 && cTo === c) || (cFrom === c && cTo === c - 1)) {
-                        const bText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
+                        const bText = extractWireSpecLinesFromRow(b);
                         const w = measureTextWidthPx(bText, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
                         if (w > maxBridgeTextW) maxBridgeTextW = w;
                     }
@@ -3648,17 +4025,15 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
         const bridgeText = route.bridgeText;
         if (bridgeText) {
-            const lines = bridgeText.split('\n');
-            ctx.save();
-            ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-            ctx.fillStyle = pal.ink;
-            ctx.textAlign = route.labelAlign || 'center';
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillText(lines[0], midX, midY - 7);
-            if (lines.length > 1) {
-                ctx.fillText(lines.slice(1).join(' '), midX, midY + 15);
+            const tokenLines = tokenizeCanvasLines(bridgeText.split('\n'), b, { side: 'bridge' });
+            const align = route.labelAlign || 'center';
+            if (tokenLines.length > 0) {
+                drawColoredTextTokensLine(tokenLines[0], midX, midY - 11, align, 12, pal, '500');
             }
-            ctx.restore();
+            if (tokenLines.length > 1) {
+                const combinedRest = tokenLines.slice(1).flat();
+                drawColoredTextTokensLine(combinedRest, midX, midY + 11, align, 12, pal, '500');
+            }
         }
 
         if (collectSearchable) {
@@ -4305,7 +4680,7 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
             : (jointX + rightEndX) / 2;
 
         ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = pal.crossInk;
+        ctx.fillStyle = (pal.tokens && pal.tokens.length) || pal.crossInk;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillText(`L=${leftLen}`, leftMidX, branchY + 7);
@@ -4324,7 +4699,7 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
         drawPointCircle(rightEndX - 14, branchY - 15, row.to);
     }
 
-    // 6. Left side (TERM-F) spec + [MID-STRIP] tag
+    // 6. Left side (TERM-F) spec + [MID-STRIP] tag with per-token semantic colors
     const leftTextX = leftEndX - 18;
     const leftLineCount = leftDisplayLines.length + 1;
     const leftTotalH = leftLineCount * 14;
@@ -4332,15 +4707,14 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
 
     ctx.save();
     ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = pal.crossInk;
+    ctx.fillStyle = (pal.tokens && pal.tokens.midTag) || pal.crossInk;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText('[MID-STRIP]', leftTextX, leftStartY);
 
-    ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = pal.ink;
-    leftDisplayLines.forEach((line, i) => {
-        ctx.fillText(line, leftTextX, leftStartY + (i + 1) * 14);
+    const leftTokenLines = tokenizeCanvasLines(leftDisplayLines, row, { side: 'F' });
+    leftTokenLines.forEach((toks, i) => {
+        drawColoredTextTokensLine(toks, leftTextX, leftStartY + (i + 1) * 14, 'right', 12, pal, '500');
     });
 
     // 7. Right side (TERM-R) spec if provided
@@ -4348,9 +4722,9 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
         const rightTextX = rightEndX + 18;
         const rightTotalH = rightDisplayLines.length * 14;
         const rightStartY = branchY - rightTotalH / 2 + 7;
-        ctx.textAlign = 'left';
-        rightDisplayLines.forEach((line, i) => {
-            ctx.fillText(line, rightTextX, rightStartY + i * 14);
+        const rightTokenLines = tokenizeCanvasLines(rightDisplayLines, row, { side: 'R' });
+        rightTokenLines.forEach((toks, i) => {
+            drawColoredTextTokensLine(toks, rightTextX, rightStartY + i * 14, 'left', 12, pal, '500');
         });
     }
     ctx.restore();
@@ -4384,17 +4758,10 @@ function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
         const textX = endX - 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const tokenLines = tokenizeCanvasLines(lines, row, { side: 'F', isCrossSection: row.isCrossSection });
 
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-
-        lines.forEach((line, i) => {
-            const isCrossHeader = Boolean(row.isCrossSection && i === 0);
-            ctx.font = isCrossHeader
-                ? '700 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'
-                : '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-            ctx.fillStyle = isCrossHeader ? pal.crossInk : pal.ink;
-            ctx.fillText(line, textX, startTextY + i * 15);
+        tokenLines.forEach((toks, i) => {
+            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'right', 12, pal, '500');
         });
     }
     ctx.restore();
@@ -4428,17 +4795,10 @@ function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
         const textX = endX + 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const tokenLines = tokenizeCanvasLines(lines, row, { side: 'R', isCrossSection: row.isCrossSection });
 
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-
-        lines.forEach((line, i) => {
-            const isCrossHeader = Boolean(row.isCrossSection && i === 0);
-            ctx.font = isCrossHeader
-                ? '700 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'
-                : '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-            ctx.fillStyle = isCrossHeader ? pal.crossInk : pal.ink;
-            ctx.fillText(line, textX, startTextY + i * 15);
+        tokenLines.forEach((toks, i) => {
+            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'left', 12, pal, '500');
         });
     }
     ctx.restore();
@@ -4459,7 +4819,7 @@ function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') 
     ctx.lineTo(retMidX - backDir * 3.5, retY - 4);
     ctx.lineTo(retMidX - backDir * 3.5, retY + 4);
     ctx.closePath();
-    ctx.fillStyle = pal.loopInk;
+    ctx.fillStyle = (pal.tokens && pal.tokens.loopTag) || pal.loopInk;
     ctx.fill();
 
     // Spec text with compact [LOOP] tag outside the U-turn
@@ -4469,17 +4829,17 @@ function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') 
     const totalH = totalLines * 14;
     const startY = loopY - totalH / 2 + 7;
     const textX = geom.tipX + geom.dir * (geom.loopR + 14);
+    const align = side === 'left' ? 'right' : 'left';
 
-    ctx.textAlign = side === 'left' ? 'right' : 'left';
+    ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = pal.loopInk;
+    ctx.fillStyle = (pal.tokens && pal.tokens.loopTag) || pal.loopInk;
     ctx.fillText('[LOOP]', textX, startY);
 
-    ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = pal.ink;
-    specLines.forEach((line, i) => {
-        ctx.fillText(line, textX, startY + (i + 1) * 14);
+    const tokenLines = tokenizeCanvasLines(specLines, loopRow, { side: 'loop' });
+    tokenLines.forEach((toks, i) => {
+        drawColoredTextTokensLine(toks, textX, startY + (i + 1) * 14, align, 12, pal, '500');
     });
     ctx.restore();
 
@@ -4578,14 +4938,10 @@ function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes) {
         const textX = endX - 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const tokenLines = tokenizeCanvasLines(lines, row, { side: 'F' });
 
-        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = pal.ink;
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-
-        lines.forEach((line, i) => {
-            ctx.fillText(line, textX, startTextY + i * 15);
+        tokenLines.forEach((toks, i) => {
+            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'right', 12, pal, '500');
         });
     }
 }
@@ -4608,14 +4964,10 @@ function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes) {
         const textX = endX + 18;
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
+        const tokenLines = tokenizeCanvasLines(lines, row, { side: 'R' });
 
-        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = pal.ink;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-
-        lines.forEach((line, i) => {
-            ctx.fillText(line, textX, startTextY + i * 15);
+        tokenLines.forEach((toks, i) => {
+            drawColoredTextTokensLine(toks, textX, startTextY + i * 15, 'left', 12, pal, '500');
         });
     }
 }
@@ -4652,20 +5004,17 @@ function drawJointNode(x, y, joint, customBoxW) {
     ctx.strokeRect(x - boxW / 2, y - boxH / 2, boxW, boxH);
 
     ctx.font = '700 11px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = pal.ink;
+    ctx.fillStyle = (pal.tokens && pal.tokens.term) || pal.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(joint.terminal || 'B1', x, y + 0.5);
 
-    // Protection / Sleeve Spec below box (e.g., ES2000-3, L=60)
+    // Protection / Sleeve / Accessory Spec below box (e.g., ES2000-3, ACC) with distinct semantic token colors
     if (joint.spec) {
-        const specLines = joint.spec.split('\n');
-        ctx.font = '500 9.5px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = pal.mutedInk;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        specLines.forEach((line, idx) => {
-            ctx.fillText(line, x, y + boxH / 2 + 5 + idx * 12);
+        const specLines = joint.spec.split('\n').filter((l) => l.trim());
+        const specTokenLines = tokenizeCanvasLines(specLines, { meta: joint.meta || null }, { side: 'jointSpec' });
+        specTokenLines.forEach((toks, idx) => {
+            drawColoredTextTokensLine(toks, x, y + boxH / 2 + 10 + idx * 12, 'center', 9.5, pal, '500');
         });
     }
 
@@ -4697,19 +5046,34 @@ function syncTableSearchHighlights() {
     });
 }
 
-function showLeftTablePanel() {
+function setLeftTablePanelVisible(visible) {
     const workspaceMain = document.getElementById('workspaceMain');
-    if (!workspaceMain || !workspaceMain.classList.contains('is-panel-hidden')) return;
+    if (!workspaceMain) return;
+    const isCurrentlyHidden = workspaceMain.classList.contains('is-panel-hidden');
+    const shouldHide = !visible;
+    if (isCurrentlyHidden === shouldHide) return;
 
-    workspaceMain.classList.remove('is-panel-hidden');
+    workspaceMain.classList.toggle('is-panel-hidden', shouldHide);
     const label = document.getElementById('togglePanelLabel');
-    if (label) label.textContent = 'Hide Table';
+    if (label) label.textContent = shouldHide ? 'Show Table' : 'Hide Table';
     const btnTogglePanel = document.getElementById('btnTogglePanel');
     const icon = btnTogglePanel?.querySelector('[data-lucide]');
     if (icon) {
-        icon.setAttribute('data-lucide', 'panel-left-close');
+        icon.setAttribute('data-lucide', shouldHide ? 'panel-left-open' : 'panel-left-close');
         if (typeof lucide !== 'undefined') lucide.createIcons();
     }
+}
+
+function showLeftTablePanel() {
+    setLeftTablePanelVisible(true);
+}
+
+function toggleLeftTablePanel() {
+    const workspaceMain = document.getElementById('workspaceMain');
+    if (!workspaceMain) return;
+    const isHidden = workspaceMain.classList.contains('is-panel-hidden');
+    setLeftTablePanelVisible(isHidden);
+    showToast(isHidden ? 'TABEL CCT DIBUKA (Ctrl+Q)' : 'TABEL CCT DITUTUP (Ctrl+Q)');
 }
 
 function syncTableSelectionHighlights(triggerPulse = false) {
@@ -5045,19 +5409,36 @@ function createExcelDrawingBuilder() {
     const makeTxBody = (lines, opts = {}) => {
         const textHex = normalizeExcelHex(opts.textHex || '0F172A');
         const sz = Math.round((opts.fontSizePt || 9) * 100);
-        const b = opts.bold ? '1' : '0';
         const algn = opts.align === 'right' ? 'r' : (opts.align === 'left' ? 'l' : 'ctr');
         const anchor = opts.vAlign === 'top' ? 't' : (opts.vAlign === 'bottom' ? 'b' : 'ctr');
         const wrap = opts.wrap ? 'square' : 'none';
         const lIns = opts.padX !== undefined ? Math.round(opts.padX * EMU_PER_PX) : 0;
         const tIns = opts.padY !== undefined ? Math.round(opts.padY * EMU_PER_PX) : 0;
+        const whiteToks = THEME_CANVAS_PALETTES.white.tokens || {};
 
-        const safeLines = (Array.isArray(lines) ? lines : [String(lines || '')]);
-        const paras = safeLines.map((line, lineIdx) => {
-            const lineBold = (opts.bold || (opts.boldFirstLine && lineIdx === 0)) ? '1' : '0';
-            const lineHex = (opts.firstLineHex && lineIdx === 0) ? normalizeExcelHex(opts.firstLineHex) : textHex;
-            return `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="en-US" sz="${sz}" b="${lineBold}" dirty="0"><a:solidFill><a:srgbClr val="${lineHex}"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${escapeXml(line)}</a:t></a:r></a:p>`;
-        }).join('');
+        let paras = '';
+        if (Array.isArray(opts.richLines) && opts.richLines.length > 0) {
+            paras = opts.richLines.map((toks) => {
+                if (!toks || toks.length === 0) {
+                    return `<a:p><a:pPr algn="${algn}"/><a:endParaRPr lang="en-US"/></a:p>`;
+                }
+                const runs = toks.map((tok, ti) => {
+                    const roleHex = normalizeExcelHex(whiteToks[tok.role] || textHex);
+                    const isBoldRole = tok.role === 'cctNo' || tok.role === 'crossHeader' || tok.role === 'loopTag' || tok.role === 'midTag' || tok.role === 'term';
+                    const tokBold = (opts.bold || isBoldRole) ? '1' : '0';
+                    const runTxt = ti < toks.length - 1 ? `${tok.text} ` : tok.text;
+                    return `<a:r><a:rPr lang="en-US" sz="${sz}" b="${tokBold}" dirty="0"><a:solidFill><a:srgbClr val="${roleHex}"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t xml:space="preserve">${escapeXml(runTxt)}</a:t></a:r>`;
+                }).join('');
+                return `<a:p><a:pPr algn="${algn}"/>${runs}</a:p>`;
+            }).join('');
+        } else {
+            const safeLines = (Array.isArray(lines) ? lines : [String(lines || '')]);
+            paras = safeLines.map((line, lineIdx) => {
+                const lineBold = (opts.bold || (opts.boldFirstLine && lineIdx === 0)) ? '1' : '0';
+                const lineHex = (opts.firstLineHex && lineIdx === 0) ? normalizeExcelHex(opts.firstLineHex) : textHex;
+                return `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="en-US" sz="${sz}" b="${lineBold}" dirty="0"><a:solidFill><a:srgbClr val="${lineHex}"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${escapeXml(line)}</a:t></a:r></a:p>`;
+            }).join('');
+        }
 
         return `<xdr:txBody><a:bodyPr wrap="${wrap}" lIns="${lIns}" tIns="${tIns}" rIns="${lIns}" bIns="${tIns}" anchor="${anchor}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paras}</xdr:txBody>`;
     };
@@ -5071,7 +5452,7 @@ function createExcelDrawingBuilder() {
             ? `<a:ln w="${Math.round(opts.strokePt * 12700)}"><a:solidFill><a:srgbClr val="${normalizeExcelHex(opts.strokeHex)}"/></a:solidFill></a:ln>`
             : `<a:ln><a:noFill/></a:ln>`;
         const txAttr = opts.txBox ? ' txBox="1"' : '';
-        const hasText = opts.lines && opts.lines.length > 0;
+        const hasText = (opts.richLines && opts.richLines.length > 0) || (opts.lines && opts.lines.length > 0);
         const txXml = hasText ? makeTxBody(opts.lines, opts) : '';
 
         const spXml = `<xdr:sp macro="" textlink="">`
@@ -5215,6 +5596,8 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
         });
     };
 
+    const whiteTokens = THEME_CANVAS_PALETTES.white.tokens || {};
+
     const addMultilineSpec = (anchorX, anchorY, text, align, extraOpts = {}) => {
         const clean = (text || '').trim();
         if (!clean) return;
@@ -5222,12 +5605,17 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
         const textW = Math.max(72, Math.ceil(measureTextWidthPx(lines, '500 12px Arial, sans-serif') * 1.08) + 26);
         const textH = Math.max(22, lines.length * 16 + 6);
         const boxLeft = align === 'right' ? (anchorX - textW) : (align === 'center' ? (anchorX - textW / 2) : anchorX);
+        const richLines = extraOpts.richLines || tokenizeCanvasLines(lines, extraOpts.row || null, {
+            side: extraOpts.side || (align === 'right' ? 'F' : 'R'),
+            isCrossSection: Boolean(extraOpts.isCrossSection)
+        });
         builder.addTextBox(boxLeft, anchorY - textH / 2, textW, textH, lines, {
             textHex: '0F172A',
             fontSizePt: 8.5,
             bold: false,
             align,
             padX: 2,
+            richLines,
             ...extraOpts
         });
     };
@@ -5246,13 +5634,15 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
         const bridgeText = route.bridgeText;
         if (bridgeText) {
             const lines = bridgeText.split('\n');
+            const tokenLines = tokenizeCanvasLines(lines, b, { side: 'bridge' });
             const align = route.labelAlign || 'center';
             const w1 = Math.max(76, Math.ceil(measureTextWidthPx(lines[0], '500 12px Arial, sans-serif') * 1.06) + 20);
             const x1Box = align === 'left' ? midX : (midX - w1 / 2);
             builder.addTextBox(x1Box, midY - 24, w1, 18, [lines[0]], {
                 textHex: '0F172A',
                 fontSizePt: 8.5,
-                align
+                align,
+                richLines: tokenLines.length > 0 ? [tokenLines[0]] : undefined
             });
             if (lines.length > 1) {
                 const line2 = lines.slice(1).join(' ');
@@ -5261,7 +5651,8 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
                 builder.addTextBox(x2Box, midY + 4, w2, 18, [line2], {
                     textHex: '0F172A',
                     fontSizePt: 8.5,
-                    align
+                    align,
+                    richLines: tokenLines.length > 1 ? [tokenLines.slice(1).flat()] : undefined
                 });
             }
         }
@@ -5302,14 +5693,15 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
                 if (leftLen !== null && rightLen !== null) {
                     const leftMidX = isPrimary ? (leftEndX + (centerX - halfBoxW)) / 2 : (leftEndX + centerX) / 2;
                     const rightMidX = isPrimary ? ((centerX + halfBoxW) + rightEndX) / 2 : (centerX + rightEndX) / 2;
-                    builder.addTextBox(leftMidX - 28, branchY + 4, 56, 16, [`${leftLen}`], {
-                        textHex: '0369A1',
+                    const lenHex = normalizeExcelHex(whiteTokens.length || '0369A1');
+                    builder.addTextBox(leftMidX - 28, branchY + 4, 56, 16, [`L=${leftLen}`], {
+                        textHex: lenHex,
                         fontSizePt: 8,
                         bold: true,
                         align: 'center'
                     });
-                    builder.addTextBox(rightMidX - 28, branchY + 4, 56, 16, [`${rightLen}`], {
-                        textHex: '0369A1',
+                    builder.addTextBox(rightMidX - 28, branchY + 4, 56, 16, [`L=${rightLen}`], {
+                        textHex: lenHex,
                         fontSizePt: 8,
                         bold: true,
                         align: 'center'
@@ -5323,16 +5715,18 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
                 const leftAll = ['[MID-STRIP]', ...leftDisplayLines];
                 const leftW = Math.max(82, Math.ceil(measureTextWidthPx(leftAll, '500 12px Arial, sans-serif') * 1.08) + 26);
                 const leftH = Math.max(22, leftAll.length * 16 + 6);
+                const leftRich = tokenizeCanvasLines(leftAll, mRow, { side: 'F' });
                 builder.addTextBox(leftEndX - 16 - leftW, branchY - leftH / 2, leftW, leftH, leftAll, {
                     textHex: '0F172A',
                     fontSizePt: 8.5,
                     align: 'right',
-                    padX: 2
+                    padX: 2,
+                    richLines: leftRich
                 });
 
                 // Right spec
                 if (rightDisplayLines.length > 0) {
-                    addMultilineSpec(rightEndX + 16, branchY, rightDisplayLines.join('\n'), 'left');
+                    addMultilineSpec(rightEndX + 16, branchY, rightDisplayLines.join('\n'), 'left', { row: mRow, side: 'R' });
                 }
             });
         }
@@ -5350,7 +5744,11 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
             builder.addColoredWire(wirePts, row.wireColor, 1.8);
             const pt = (row.from && (!jointCodes.has(row.from) || row.isCrossSection)) ? row.from : '';
             if (pt) addPointCircleShape(endX + 14, branchY - 15, pt);
-            addMultilineSpec(endX - 16, branchY, row.termF, 'right', row.isCrossSection ? { boldFirstLine: true, firstLineHex: '0369A1' } : {});
+            addMultilineSpec(endX - 16, branchY, row.termF, 'right', {
+                row,
+                side: 'F',
+                isCrossSection: row.isCrossSection
+            });
         });
 
         // 5. Outgoing Right Branches
@@ -5366,7 +5764,11 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
             builder.addColoredWire(wirePts, row.wireColor, 1.8);
             const pt = (row.to && (!jointCodes.has(row.to) || row.isCrossSection)) ? row.to : '';
             if (pt) addPointCircleShape(endX - 14, branchY - 15, pt);
-            addMultilineSpec(endX + 16, branchY, row.termR, 'left', row.isCrossSection ? { boldFirstLine: true, firstLineHex: '0369A1' } : {});
+            addMultilineSpec(endX + 16, branchY, row.termR, 'left', {
+                row,
+                side: 'R',
+                isCrossSection: row.isCrossSection
+            });
         });
 
         // 5b. Same-Joint Self-Loop CCTs (exiting outward and looping back into the same joint terminal)
@@ -5382,8 +5784,8 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
             const allLines = ['[LOOP]', ...specLines];
             const anchorX = geom.tipX + geom.dir * (geom.loopR + 14);
             addMultilineSpec(anchorX, loopY, allLines.join('\n'), side === 'left' ? 'right' : 'left', {
-                boldFirstLine: true,
-                firstLineHex: '7C3AED'
+                row: loopRow,
+                side: 'loop'
             });
         });
 
@@ -5410,7 +5812,7 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
             strokeHex: '0F172A',
             strokePt: 1.6,
             lines: [joint.terminal || 'B1'],
-            textHex: '0F172A',
+            textHex: normalizeExcelHex(whiteTokens.term || '0F172A'),
             fontSizePt: 8.5,
             bold: true,
             align: 'center',
@@ -5421,11 +5823,13 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
             if (specLines.length > 0) {
                 const specW = Math.max(78, Math.ceil(measureTextWidthPx(specLines, '500 9.5px Arial, sans-serif') * 1.08) + 24);
                 const specH = specLines.length * 14 + 6;
+                const specRich = tokenizeCanvasLines(specLines, { meta: joint.meta || null }, { side: 'jointSpec' });
                 builder.addTextBox(centerX - specW / 2, jY + boxHNode / 2 + 3, specW, specH, specLines, {
                     textHex: '334155',
                     fontSizePt: 7.5,
                     align: 'center',
-                    vAlign: 'top'
+                    vAlign: 'top',
+                    richLines: specRich
                 });
             }
         }
@@ -5464,7 +5868,7 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
 
             const pt = (sw.row.from && !jointCodes.has(sw.row.from)) ? sw.row.from : '';
             if (pt) addPointCircleShape(endX + 14, branchY - 15, pt);
-            addMultilineSpec(endX - 16, branchY, sw.row.termF, 'right');
+            addMultilineSpec(endX - 16, branchY, sw.row.termF, 'right', { row: sw.row, side: 'F' });
         });
     }
 
@@ -5501,7 +5905,7 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
 
             const pt = (sw.row.to && !jointCodes.has(sw.row.to)) ? sw.row.to : '';
             if (pt) addPointCircleShape(endX - 14, branchY - 15, pt);
-            addMultilineSpec(endX + 16, branchY, sw.row.termR, 'left');
+            addMultilineSpec(endX + 16, branchY, sw.row.termR, 'left', { row: sw.row, side: 'R' });
         });
     }
 }
@@ -6086,7 +6490,9 @@ function restoreWorkspaceFromStorage() {
             to: String(r.to ?? ''),
             termR: String(r.termR ?? ''),
             wireColor: String(r.wireColor ?? ''),
-            jDwg: r.jDwg ? String(r.jDwg) : ''
+            bridgeSpec: r.bridgeSpec ? String(r.bridgeSpec) : '',
+            jDwg: r.jDwg ? String(r.jDwg) : '',
+            meta: r.meta && typeof r.meta === 'object' ? r.meta : null
         }));
 
         if (Array.isArray(saved.collapsedGroups)) {
@@ -6206,10 +6612,38 @@ function bindEvents() {
         showToast('IMPORT DIBATALKAN');
     });
 
+    // Shortcut Legend Modal
+    const shortcutBackdrop = document.getElementById('shortcutLegendBackdrop');
+    const openShortcutLegend = () => {
+        renderShortcutLegend();
+        shortcutBackdrop?.classList.remove('hidden');
+    };
+    const closeShortcutLegend = () => {
+        shortcutBackdrop?.classList.add('hidden');
+    };
+    const toggleShortcutLegend = () => {
+        if (!shortcutBackdrop) return;
+        if (shortcutBackdrop.classList.contains('hidden')) {
+            openShortcutLegend();
+        } else {
+            closeShortcutLegend();
+        }
+    };
+    document.getElementById('btnShortcutLegend')?.addEventListener('click', openShortcutLegend);
+    document.getElementById('btnCloseShortcutLegend')?.addEventListener('click', closeShortcutLegend);
+    document.getElementById('btnCloseShortcutLegendX')?.addEventListener('click', closeShortcutLegend);
+    shortcutBackdrop?.addEventListener('click', (e) => {
+        if (e.target === shortcutBackdrop) closeShortcutLegend();
+    });
+
     // Export Kebab Dropdown
     const exportMenuWrapper = document.getElementById('exportMenuWrapper');
     const btnExportKebab = document.getElementById('btnExportKebab');
     const exportDropdownMenu = document.getElementById('exportDropdownMenu');
+    const openExportMenu = () => {
+        exportDropdownMenu?.classList.remove('hidden');
+        btnExportKebab?.setAttribute('aria-expanded', 'true');
+    };
     const closeExportMenu = () => {
         exportDropdownMenu?.classList.add('hidden');
         btnExportKebab?.setAttribute('aria-expanded', 'false');
@@ -6218,20 +6652,12 @@ function bindEvents() {
         e.stopPropagation();
         if (!exportDropdownMenu) return;
         const willOpen = exportDropdownMenu.classList.contains('hidden');
-        exportDropdownMenu.classList.toggle('hidden', !willOpen);
-        btnExportKebab.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (willOpen) openExportMenu();
+        else closeExportMenu();
     });
     document.addEventListener('click', (e) => {
         if (exportMenuWrapper && !exportMenuWrapper.contains(e.target)) {
             closeExportMenu();
-        }
-    });
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-            closeExportMenu();
-            if (clearBackdrop && !clearBackdrop.classList.contains('hidden')) {
-                clearBackdrop.classList.add('hidden');
-            }
         }
     });
 
@@ -6287,7 +6713,7 @@ function bindEvents() {
         saveWorkspaceToStorage();
     });
 
-    // Find Text on Canvas controls & Ctrl+F shortcut
+    // Find Text on Canvas controls
     const findInput = document.getElementById('canvasFindInput');
     findInput?.addEventListener('input', (e) => {
         runCanvasSearch(e.target.value, true);
@@ -6316,32 +6742,614 @@ function bindEvents() {
             runCanvasSearch('', false);
         }
     });
+
+    document.getElementById('btnTogglePanel')?.addEventListener('click', toggleLeftTablePanel);
+
+    // ==========================================
+    // EXCEL-STYLE ALT KEYTIPS & GLOBAL SHORTCUTS
+    // ==========================================
+    const KEYTIP_TREE = {
+        N: {
+            type: 'action',
+            label: 'Nama DWG',
+            targetId: 'dwgNameInput',
+            run: () => {
+                const el = document.getElementById('dwgNameInput');
+                el?.focus();
+                el?.select();
+            }
+        },
+        T: {
+            type: 'action',
+            label: 'Template Excel',
+            targetId: 'btnTemplateXls',
+            run: downloadExcelTemplate
+        },
+        I: {
+            type: 'action',
+            label: 'Import Excel/CSV',
+            targetId: 'btnImportXls',
+            run: () => document.getElementById('excelFileInput')?.click()
+        },
+        L: {
+            type: 'action',
+            label: 'Load Sample',
+            targetId: 'btnLoadSample',
+            run: loadSampleDiagram
+        },
+        D: {
+            type: 'action',
+            label: 'Clear Canvas',
+            targetId: 'btnClearAll',
+            run: requestClearAllData
+        },
+        H: {
+            type: 'group',
+            label: 'Tema / BG Canvas',
+            targetId: 'themeSelect',
+            children: {
+                W: { type: 'action', label: 'White CAD', run: () => setAppTheme('white', true) },
+                K: { type: 'action', label: 'Black CAD', run: () => setAppTheme('black', true) },
+                G: { type: 'action', label: 'Cutting Mat', run: () => setAppTheme('green', true) },
+                B: { type: 'action', label: 'Blueprint', run: () => setAppTheme('blueprint', true) }
+            }
+        },
+        K: {
+            type: 'action',
+            label: 'Shortcut Legend',
+            targetId: 'btnShortcutLegend',
+            run: toggleShortcutLegend
+        },
+        E: {
+            type: 'group',
+            label: 'Export Drawing',
+            targetId: 'btnExportKebab',
+            onEnter: () => openExportMenu(),
+            onExit: () => closeExportMenu(),
+            children: {
+                X: {
+                    type: 'action',
+                    label: 'Export XLSX',
+                    targetId: 'btnExportXlsx',
+                    run: () => { closeExportMenu(); exportExcelPerSection(); }
+                },
+                P: {
+                    type: 'action',
+                    label: 'Export PDF',
+                    targetId: 'btnExportPdf',
+                    run: () => { closeExportMenu(); exportPdfPerSection(); }
+                },
+                Z: {
+                    type: 'action',
+                    label: 'Export PNG ZIP',
+                    targetId: 'btnExportZip',
+                    run: () => { closeExportMenu(); exportPngZipPerSection(); }
+                },
+                C: {
+                    type: 'action',
+                    label: 'Export Canvas PNG',
+                    targetId: 'btnExportPng',
+                    run: () => { closeExportMenu(); exportCanvasPNG(); }
+                }
+            }
+        },
+        Q: {
+            type: 'action',
+            label: 'Buka / Tutup Tabel',
+            targetId: 'btnTogglePanel',
+            run: toggleLeftTablePanel
+        },
+        F: {
+            type: 'action',
+            label: 'Find CCT',
+            targetId: 'canvasFindInput',
+            run: () => {
+                findInput?.focus();
+                findInput?.select();
+            }
+        },
+        M: {
+            type: 'group',
+            label: 'Navigasi Find Match',
+            showChildBadgesAtRoot: true,
+            children: {
+                P: {
+                    type: 'action',
+                    label: 'Prev Match',
+                    targetId: 'btnFindPrev',
+                    run: () => { if (appState.findMatches.length > 0) focusMatchByIndex(appState.findIndex - 1); }
+                },
+                N: {
+                    type: 'action',
+                    label: 'Next Match',
+                    targetId: 'btnFindNext',
+                    run: () => { if (appState.findMatches.length > 0) focusMatchByIndex(appState.findIndex + 1); }
+                },
+                X: {
+                    type: 'action',
+                    label: 'Clear Find',
+                    targetId: 'btnFindClear',
+                    run: () => {
+                        if (findInput) {
+                            findInput.value = '';
+                            runCanvasSearch('', false);
+                        }
+                    }
+                }
+            }
+        },
+        S: {
+            type: 'group',
+            label: 'Section Mode',
+            targetId: 'sectionModeSelect',
+            children: {
+                G: { type: 'action', label: 'Gabung', run: () => setSectionMode('merge') },
+                P: { type: 'action', label: 'Pisah J-J', run: () => setSectionMode('split-all') }
+            }
+        },
+        B: {
+            type: 'group',
+            label: 'Bridge Position',
+            targetId: 'bridgeAlignSelect',
+            children: {
+                T: { type: 'action', label: 'Atas (Top)', run: () => setBridgeAlign('top') },
+                M: { type: 'action', label: 'Tengah (Mid)', run: () => setBridgeAlign('middle') },
+                B: { type: 'action', label: 'Bawah (Bot)', run: () => setBridgeAlign('bottom') }
+            }
+        },
+        G: {
+            type: 'action',
+            label: 'Toggle Grid',
+            targetId: 'toggleGridCheckbox',
+            run: () => {
+                const cb = document.getElementById('toggleGridCheckbox');
+                appState.showGrid = !appState.showGrid;
+                if (cb) cb.checked = appState.showGrid;
+                renderDiagram();
+                saveWorkspaceToStorage();
+                showToast(appState.showGrid ? 'GRID CANVAS AKTIF' : 'GRID CANVAS NONAKTIF');
+            }
+        },
+        C: {
+            type: 'group',
+            label: 'Tabel & Circuit',
+            showChildBadgesAtRoot: true,
+            onEnter: () => showLeftTablePanel(),
+            children: {
+                E: {
+                    type: 'action',
+                    label: 'Expand All',
+                    targetId: 'btnExpandAll',
+                    run: () => { showLeftTablePanel(); expandAllTableGroups(true); }
+                },
+                C: {
+                    type: 'action',
+                    label: 'Collapse All',
+                    targetId: 'btnCollapseAll',
+                    run: () => { showLeftTablePanel(); collapseAllTableGroups(true); }
+                },
+                J: {
+                    type: 'action',
+                    label: 'Joint Center',
+                    targetId: 'btnAddJointCenter',
+                    run: () => { showLeftTablePanel(); addJointCenterRow(true); }
+                },
+                M: {
+                    type: 'action',
+                    label: 'Mid-Strip',
+                    targetId: 'btnAddMidStrip',
+                    run: () => { showLeftTablePanel(); addMidStripRow(true); }
+                },
+                R: {
+                    type: 'action',
+                    label: 'Add CCT Row',
+                    targetId: 'btnAddRow',
+                    run: () => { showLeftTablePanel(); addRow(true); }
+                },
+                S: {
+                    type: 'action',
+                    label: 'Switch From ↔ To (Baris Aktif)',
+                    run: () => {
+                        if (appState.selectedRowId) {
+                            switchFromTo(appState.selectedRowId);
+                        } else {
+                            showToast('PILIH BARIS CCT DULU UNTUK SWITCH');
+                        }
+                    }
+                },
+                D: {
+                    type: 'action',
+                    label: 'Hapus Baris Aktif',
+                    run: () => {
+                        if (appState.selectedRowId) {
+                            deleteRow(appState.selectedRowId);
+                            showToast('BARIS DIHAPUS');
+                        } else {
+                            showToast('PILIH BARIS CCT DULU UNTUK HAPUS');
+                        }
+                    }
+                }
+            }
+        },
+        Z: {
+            type: 'group',
+            label: 'Zoom & View',
+            showChildBadgesAtRoot: true,
+            children: {
+                I: { type: 'action', label: 'Zoom In', targetId: 'btnZoomIn', run: () => changeZoom(0.1) },
+                O: { type: 'action', label: 'Zoom Out', targetId: 'btnZoomOut', run: () => changeZoom(-0.1) },
+                F: { type: 'action', label: 'Fit View', targetId: 'btnResetView', run: fitView },
+                '1': { type: 'action', label: 'Zoom 100%', run: () => { resetView(); showToast('ZOOM 100%'); } }
+            }
+        }
+    };
+
+    const SHORTCUT_LEGEND_GROUPS = [
+        {
+            title: 'Umum & Navigasi Cepat',
+            items: [
+                { desc: 'Buka / Tutup Tabel CCT & Joint', keys: ['Ctrl', 'Q'] },
+                { desc: 'Cari CCT / Terminal di Canvas', keys: ['Ctrl', 'F'] },
+                { desc: 'Tampilkan Badge KeyTip (Mode Excel)', keys: ['Alt'] },
+                { desc: 'Buka / Tutup Legend Shortcut', keys: ['Alt', 'K'], altLabel: '?' },
+                { desc: 'Mundur 1 langkah KeyTip / Batal', keys: ['Backspace'], altLabel: 'Esc' }
+            ]
+        },
+        {
+            title: 'File, DWG & Import',
+            items: [
+                { desc: 'Ubah Nama DWG', keys: ['Alt', 'N'] },
+                { desc: 'Download Template Excel', keys: ['Alt', 'T'] },
+                { desc: 'Import File Excel / CSV', keys: ['Alt', 'I'] },
+                { desc: 'Load Sample PPCS', keys: ['Alt', 'L'] },
+                { desc: 'Clear Canvas (Konfirmasi)', keys: ['Alt', 'D'] }
+            ]
+        },
+        {
+            title: 'Export Drawing (Combo 3 Tombol)',
+            items: [
+                { desc: 'Export XLSX (Per Section)', keys: ['Alt', 'E', 'X'] },
+                { desc: 'Export PDF (Per Section)', keys: ['Alt', 'E', 'P'] },
+                { desc: 'Export PNG ZIP (Per Section)', keys: ['Alt', 'E', 'Z'] },
+                { desc: 'Export Canvas PNG', keys: ['Alt', 'E', 'C'] }
+            ]
+        },
+        {
+            title: 'Tema Canvas, Section & Bridge',
+            items: [
+                { desc: 'Tema: White / Black / Cutting Mat / Blueprint', keys: ['Alt', 'H', 'W/K/G/B'] },
+                { desc: 'Section Mode: Gabung / Pisah J-J', keys: ['Alt', 'S', 'G/P'] },
+                { desc: 'Bridge Position: Atas / Tengah / Bawah', keys: ['Alt', 'B', 'T/M/B'] },
+                { desc: 'Toggle Grid Canvas', keys: ['Alt', 'G'] }
+            ]
+        },
+        {
+            title: 'Tabel CCT & Joint',
+            items: [
+                { desc: 'Expand All / Collapse All Section', keys: ['Alt', 'C', 'E/C'] },
+                { desc: 'Tambah Joint Center', keys: ['Alt', 'C', 'J'] },
+                { desc: 'Tambah Wire Mid-Strip', keys: ['Alt', 'C', 'M'] },
+                { desc: 'Tambah Baris CCT', keys: ['Alt', 'C', 'R'] },
+                { desc: 'Switch From ↔ To baris aktif', keys: ['Alt', 'C', 'S'] },
+                { desc: 'Hapus baris aktif', keys: ['Alt', 'C', 'D'] }
+            ]
+        },
+        {
+            title: 'Zoom & Pencarian Canvas',
+            items: [
+                { desc: 'Zoom In / Zoom Out Canvas', keys: ['Alt', 'Z', 'I/O'] },
+                { desc: 'Fit Schematic ke Layar / Zoom 100%', keys: ['Alt', 'Z', 'F/1'] },
+                { desc: 'Next / Prev / Clear Hasil Find', keys: ['Alt', 'M', 'N/P/X'] }
+            ]
+        }
+    ];
+
+    function renderShortcutLegend() {
+        const container = document.getElementById('shortcutLegendBody');
+        if (!container) return;
+        container.innerHTML = SHORTCUT_LEGEND_GROUPS.map((grp) => {
+            const rowsHtml = grp.items.map((it) => {
+                const keysHtml = it.keys
+                    .map((k) => `<kbd class="keytip-kbd">${escapeHtml(k)}</kbd>`)
+                    .join('<span class="shortcut-keys-sep">+</span>');
+                const altHtml = it.altLabel
+                    ? `<span class="shortcut-keys-sep">/</span><kbd class="keytip-kbd">${escapeHtml(it.altLabel)}</kbd>`
+                    : '';
+                return `<div class="shortcut-row"><span class="shortcut-desc">${escapeHtml(it.desc)}</span><span class="shortcut-keys">${keysHtml}${altHtml}</span></div>`;
+            }).join('');
+            return `<section class="shortcut-group-card"><h3 class="shortcut-group-title">${escapeHtml(grp.title)}</h3>${rowsHtml}</section>`;
+        }).join('');
+    }
+
+    const keytipState = {
+        active: false,
+        path: [],
+        altHeld: false,
+        usedDuringHold: false,
+        activeGroupOnExit: null
+    };
+
+    const keytipOverlayLayer = document.getElementById('keytipOverlayLayer');
+    const keytipHudBar = document.getElementById('keytipHudBar');
+
+    function getNodeAtPath(path) {
+        let cur = { type: 'group', children: KEYTIP_TREE };
+        for (const k of path) {
+            if (!cur || !cur.children || !cur.children[k]) return null;
+            cur = cur.children[k];
+        }
+        return cur;
+    }
+
+    function placeKeyTipBadge(targetId, text, variantClass = '') {
+        if (!keytipOverlayLayer || !targetId) return;
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        // Skip elements scrolled or collapsed off-viewport
+        if (rect.right < 0 || rect.left > window.innerWidth || rect.bottom < 0 || rect.top > window.innerHeight) return;
+
+        const badge = document.createElement('span');
+        badge.className = `keytip-badge${variantClass ? ' ' + variantClass : ''}`;
+        badge.textContent = text;
+        const x = Math.min(window.innerWidth - 16, Math.max(16, rect.right - 2));
+        const y = Math.min(window.innerHeight - 14, Math.max(14, rect.bottom - 2));
+        badge.style.left = `${x}px`;
+        badge.style.top = `${y}px`;
+        keytipOverlayLayer.appendChild(badge);
+    }
+
+    function closeKeyTipMode() {
+        if (keytipState.activeGroupOnExit) {
+            try { keytipState.activeGroupOnExit(); } catch (err) { console.warn(err); }
+            keytipState.activeGroupOnExit = null;
+        }
+        keytipState.active = false;
+        keytipState.path = [];
+        keytipState.altHeld = false;
+        keytipState.usedDuringHold = false;
+        if (keytipOverlayLayer) {
+            keytipOverlayLayer.innerHTML = '';
+            keytipOverlayLayer.classList.add('hidden');
+        }
+        if (keytipHudBar) {
+            keytipHudBar.innerHTML = '';
+            keytipHudBar.classList.add('hidden');
+        }
+    }
+
+    function executeKeyTipNode(key, node) {
+        if (!node) return;
+        if (node.type === 'action') {
+            keytipState.activeGroupOnExit = null;
+            closeKeyTipMode();
+            node.run();
+            return;
+        }
+        if (node.type === 'group') {
+            if (keytipState.activeGroupOnExit && keytipState.activeGroupOnExit !== node.onExit) {
+                try { keytipState.activeGroupOnExit(); } catch (err) { console.warn(err); }
+            }
+            keytipState.path.push(key);
+            if (typeof node.onEnter === 'function') node.onEnter();
+            keytipState.activeGroupOnExit = typeof node.onExit === 'function' ? node.onExit : null;
+            renderKeyTipOverlay();
+        }
+    }
+
+    function renderKeyTipOverlay() {
+        if (!keytipOverlayLayer || !keytipHudBar) return;
+        if (!keytipState.active) {
+            closeKeyTipMode();
+            return;
+        }
+
+        keytipOverlayLayer.innerHTML = '';
+        keytipOverlayLayer.classList.remove('hidden');
+        keytipHudBar.classList.remove('hidden');
+
+        const path = keytipState.path;
+        const activeGroup = getNodeAtPath(path);
+
+        if (path.length === 0) {
+            Object.entries(KEYTIP_TREE).forEach(([k, node]) => {
+                if (node.targetId) {
+                    placeKeyTipBadge(node.targetId, k);
+                }
+                if (node.type === 'group' && node.showChildBadgesAtRoot && node.children) {
+                    Object.entries(node.children).forEach(([ck, cnode]) => {
+                        if (cnode.targetId) {
+                            placeKeyTipBadge(cnode.targetId, `${k}${ck}`);
+                        }
+                    });
+                }
+            });
+
+            keytipHudBar.innerHTML = `
+                <span class="keytip-hud-path">
+                    <kbd class="keytip-kbd">Alt</kbd>
+                    <span>KeyTip Aktif</span>
+                </span>
+                <span class="keytip-hud-hint">Tekan huruf badge (2 atau 3 tombol combo) · <kbd class="keytip-kbd">K</kbd> Legend · <kbd class="keytip-kbd">Esc</kbd> Batal</span>
+            `;
+            return;
+        }
+
+        // Inside a sub-group (2nd / 3rd key waiting)
+        Object.entries(KEYTIP_TREE).forEach(([k, node]) => {
+            if (k !== path[0] && node.targetId) {
+                placeKeyTipBadge(node.targetId, k, 'is-dimmed');
+            }
+        });
+        if (activeGroup?.children) {
+            Object.entries(activeGroup.children).forEach(([ck, cnode]) => {
+                if (cnode.targetId) {
+                    placeKeyTipBadge(cnode.targetId, ck, 'is-prefix-match');
+                }
+            });
+        }
+
+        const pathHtml = ['Alt', ...path]
+            .map((p) => `<kbd class="keytip-kbd">${escapeHtml(p)}</kbd>`)
+            .join('<span class="shortcut-keys-sep">→</span>');
+
+        const choicesHtml = activeGroup?.children
+            ? Object.entries(activeGroup.children)
+                .map(([ck, cnode]) => `
+                    <button type="button" class="keytip-choice-chip" data-keytip-pick="${escapeHtml(ck)}">
+                        <kbd class="keytip-kbd">${escapeHtml(ck)}</kbd>
+                        <span>${escapeHtml(cnode.label)}</span>
+                    </button>
+                `)
+                .join('')
+            : '';
+
+        keytipHudBar.innerHTML = `
+            <span class="keytip-hud-path">${pathHtml}</span>
+            <div class="keytip-hud-choices">${choicesHtml}</div>
+        `;
+
+        keytipHudBar.querySelectorAll('[data-keytip-pick]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const pick = btn.dataset.keytipPick;
+                const cur = getNodeAtPath(keytipState.path);
+                if (pick && cur?.children?.[pick]) {
+                    executeKeyTipNode(pick, cur.children[pick]);
+                }
+            });
+        });
+    }
+
+    function getKeyTipCharFromEvent(e) {
+        const k = String(e.key || '').toUpperCase();
+        if (/^[A-Z0-9]$/.test(k)) return k;
+        const code = String(e.code || '');
+        if (/^Key([A-Z])$/.test(code)) return code.slice(3);
+        if (/^Digit([0-9])$/.test(code)) return code.slice(5);
+        return '';
+    }
+
     window.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        // 1. Ctrl+Q: Toggle Circuit & Joint Table open/close
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'q' || e.code === 'KeyQ')) {
             e.preventDefault();
+            closeKeyTipMode();
+            toggleLeftTablePanel();
+            return;
+        }
+
+        // 2. Ctrl+F: Focus Find CCT search
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'f' || e.code === 'KeyF')) {
+            e.preventDefault();
+            closeKeyTipMode();
             findInput?.focus();
             findInput?.select();
+            return;
+        }
+
+        // 3. Alt press activates Excel-style KeyTip badges
+        if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            if (e.repeat) return;
+            if (!keytipState.active) {
+                keytipState.active = true;
+                keytipState.path = [];
+                keytipState.altHeld = true;
+                keytipState.usedDuringHold = false;
+                renderKeyTipOverlay();
+            } else if (!keytipState.altHeld) {
+                closeKeyTipMode();
+            }
+            return;
+        }
+
+        // 4. Escape closes KeyTip mode, menus, or modals
+        if (e.key === 'Escape') {
+            if (keytipState.active) {
+                e.preventDefault();
+                closeKeyTipMode();
+                return;
+            }
+            closeExportMenu();
+            closeShortcutLegend();
+            if (clearBackdrop && !clearBackdrop.classList.contains('hidden')) {
+                clearBackdrop.classList.add('hidden');
+            }
+            return;
+        }
+
+        // 5. Handle keys while KeyTip mode is active OR direct Alt+<key> chord
+        const isDirectAltChord = e.altKey && !e.ctrlKey && !e.metaKey;
+        if (keytipState.active || isDirectAltChord) {
+            if (e.key === 'Backspace' && keytipState.active) {
+                e.preventDefault();
+                if (keytipState.path.length > 0) {
+                    if (keytipState.activeGroupOnExit) {
+                        try { keytipState.activeGroupOnExit(); } catch (err) { console.warn(err); }
+                        keytipState.activeGroupOnExit = null;
+                    }
+                    keytipState.path.pop();
+                    renderKeyTipOverlay();
+                } else {
+                    closeKeyTipMode();
+                }
+                return;
+            }
+
+            const ch = getKeyTipCharFromEvent(e);
+            if (!ch) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (!keytipState.active) {
+                keytipState.active = true;
+                keytipState.path = [];
+                keytipState.altHeld = true;
+            }
+            if (e.altKey) {
+                keytipState.usedDuringHold = true;
+            }
+
+            const cur = getNodeAtPath(keytipState.path);
+            const nextNode = cur?.children?.[ch];
+            if (nextNode) {
+                executeKeyTipNode(ch, nextNode);
+            } else {
+                showToast(`KOMBINASI ALT+${[...keytipState.path, ch].join('+')} TIDAK DIKENAL`);
+            }
+            return;
+        }
+
+        // 6. '?' outside text inputs opens Shortcut Legend
+        if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            const tag = (document.activeElement?.tagName || '').toUpperCase();
+            if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+                e.preventDefault();
+                toggleShortcutLegend();
+            }
         }
     });
 
-    const btnTogglePanel = document.getElementById('btnTogglePanel');
-    const workspaceMain = document.getElementById('workspaceMain');
-    if (btnTogglePanel && workspaceMain) {
-        btnTogglePanel.addEventListener('click', () => {
-            const isHidden = workspaceMain.classList.toggle('is-panel-hidden');
-            const label = document.getElementById('togglePanelLabel');
-            if (label) {
-                label.textContent = isHidden ? 'Show Table' : 'Hide Table';
+    window.addEventListener('keyup', (e) => {
+        if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            if (keytipState.active && keytipState.usedDuringHold && keytipState.path.length === 0) {
+                closeKeyTipMode();
+            } else {
+                keytipState.altHeld = false;
             }
-            const icon = btnTogglePanel.querySelector('[data-lucide]');
-            if (icon) {
-                icon.setAttribute('data-lucide', isHidden ? 'panel-left-open' : 'panel-left-close');
-                if (typeof lucide !== 'undefined') {
-                    lucide.createIcons();
-                }
-            }
-        });
-    }
+        }
+    });
+
+    window.addEventListener('blur', closeKeyTipMode);
+    document.addEventListener('mousedown', (e) => {
+        if (keytipState.active && !keytipHudBar?.contains(e.target) && !exportDropdownMenu?.contains(e.target)) {
+            closeKeyTipMode();
+        }
+    });
 
     // Event delegation for table inputs, group actions & row buttons
     const tbody = document.getElementById('cctTableBody');
