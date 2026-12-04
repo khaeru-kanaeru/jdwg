@@ -24,6 +24,7 @@ const appState = {
     hitTargets: [],
     importJobId: 0,
     sectionMode: 'merge', // 'merge' | 'split-comma' | 'split-all'
+    bridgeAlign: 'top', // 'top' | 'middle' | 'bottom'
     isExporting: false,
     lastExportBaseName: ''
 };
@@ -266,7 +267,8 @@ function parseTableModel() {
                 incoming: [],
                 outgoing: [],
                 bridges: [],
-                midStrips: []
+                midStrips: [],
+                selfLoops: []
             });
         } else {
             const existing = jointsMap.get(code);
@@ -284,7 +286,7 @@ function parseTableModel() {
         return jointsMap.get(code);
     }
 
-    // Pass 1: Identify explicit Joint Centers (From === To) and collect wire rows
+    // Pass 1: Identify explicit Joint Centers (From === To) vs Self-Loop CCTs (From === To with wire/CCT data)
     appState.rows.forEach((rawRow) => {
         const row = normalizeAndSwapJointTerminal(rawRow);
         const f = (row.from || '').trim().toUpperCase();
@@ -296,8 +298,26 @@ function parseTableModel() {
         const jDwg = (row.jDwg || '').trim().toUpperCase();
 
         if (f && t && f === t) {
-            ensureJoint(f, termF || termR, true);
-            currentContextJointCode = f;
+            if (isSelfLoopRow(row)) {
+                const fTokens = splitEndpointTokens(f);
+                assignJointSideText(fTokens, termF || termR, ensureJoint, false);
+                currentContextJointCode = fTokens[0] || f;
+                wireRows.push({
+                    id: row.id,
+                    termF,
+                    termR,
+                    wireColor,
+                    bridgeSpec,
+                    jDwg,
+                    from: f,
+                    to: t,
+                    contextJoint: currentContextJointCode,
+                    isSelfLoop: true
+                });
+            } else {
+                ensureJoint(f, termF || termR, true);
+                currentContextJointCode = f;
+            }
         } else if (f || t || termF || termR) {
             wireRows.push({
                 id: row.id,
@@ -308,7 +328,8 @@ function parseTableModel() {
                 jDwg,
                 from: f,
                 to: t,
-                contextJoint: currentContextJointCode
+                contextJoint: currentContextJointCode,
+                isSelfLoop: false
             });
         }
     });
@@ -362,7 +383,16 @@ function parseTableModel() {
             commaSectionPairs.push(jDwgJoints);
         }
 
-        if (fromIsJoint && toIsJoint) {
+        if (w.isSelfLoop && fromJoints.length > 0) {
+            fromJoints.forEach((jf) => {
+                jointsMap.get(jf).selfLoops.push({
+                    ...w,
+                    from: jf,
+                    to: jf,
+                    loopSpec: getSelfLoopDisplaySpec({ ...w, from: jf, to: jf })
+                });
+            });
+        } else if (fromIsJoint && toIsJoint) {
             if (mergeComma && fromJoints.length > 1) {
                 commaSectionPairs.push(fromJoints);
                 stackSiblingPairs.push(fromJoints);
@@ -374,28 +404,33 @@ function parseTableModel() {
             const extraSpec = (w.bridgeSpec || '').trim();
             fromJoints.forEach((jf) => {
                 toJoints.forEach((jt) => {
-                    if (jf !== jt) {
-                        if (splitBridges) {
-                            // Split bridge into dedicated cross-section branches:
-                            // - Section jf gets an outgoing (right) branch labeled "TO <jt>"
-                            // - Section jt gets an incoming (left) branch labeled "FROM <jf>"
-                            jointsMap.get(jf).outgoing.push({
-                                ...w,
-                                from: jf,
-                                to: jt,
-                                termR: [`TO ${jt}`, extraSpec].filter(Boolean).join('\n'),
-                                isCrossSection: true
-                            });
-                            jointsMap.get(jt).incoming.push({
-                                ...w,
-                                from: jf,
-                                to: jt,
-                                termF: [`FROM ${jf}`, extraSpec].filter(Boolean).join('\n'),
-                                isCrossSection: true
-                            });
-                        } else {
-                            jointsMap.get(jf).bridges.push({ ...w, from: jf, to: jt });
-                        }
+                    if (jf === jt) {
+                        jointsMap.get(jf).selfLoops.push({
+                            ...w,
+                            from: jf,
+                            to: jt,
+                            loopSpec: getSelfLoopDisplaySpec({ ...w, from: jf, to: jt })
+                        });
+                    } else if (splitBridges) {
+                        // Split bridge into dedicated cross-section branches:
+                        // - Section jf gets an outgoing (right) branch labeled "TO <jt>"
+                        // - Section jt gets an incoming (left) branch labeled "FROM <jf>"
+                        jointsMap.get(jf).outgoing.push({
+                            ...w,
+                            from: jf,
+                            to: jt,
+                            termR: [`TO ${jt}`, extraSpec].filter(Boolean).join('\n'),
+                            isCrossSection: true
+                        });
+                        jointsMap.get(jt).incoming.push({
+                            ...w,
+                            from: jf,
+                            to: jt,
+                            termF: [`FROM ${jf}`, extraSpec].filter(Boolean).join('\n'),
+                            isCrossSection: true
+                        });
+                    } else {
+                        jointsMap.get(jf).bridges.push({ ...w, from: jf, to: jt });
                     }
                 });
             });
@@ -524,45 +559,8 @@ function parseTableModel() {
                 stacks.push(stack);
             });
 
-            // Order stacks left-to-right following bridge directions (e.g. J20 -> J21, J5 -> J5A)
-            const orderedStacks = [];
-            const stackPlaced = new Set();
-            const inBridgeCount = new Array(stacks.length).fill(0);
-            const stackOutEdges = Array.from({ length: stacks.length }, () => new Set());
-            comp.forEach((node) => {
-                const sFrom = jointToStackIdx.get(node.code);
-                node.bridges.forEach((b) => {
-                    const sTo = jointToStackIdx.get(b.to);
-                    if (sTo !== undefined && sTo !== sFrom && !stackOutEdges[sFrom].has(sTo)) {
-                        stackOutEdges[sFrom].add(sTo);
-                        inBridgeCount[sTo]++;
-                    }
-                });
-            });
-
-            const rootQueue = [];
-            for (let i = 0; i < stacks.length; i++) {
-                if (inBridgeCount[i] === 0) rootQueue.push(i);
-            }
-            if (rootQueue.length === 0 && stacks.length > 0) rootQueue.push(0);
-
-            while (orderedStacks.length < stacks.length) {
-                if (rootQueue.length === 0) {
-                    for (let i = 0; i < stacks.length; i++) {
-                        if (!stackPlaced.has(i)) {
-                            rootQueue.push(i);
-                            break;
-                        }
-                    }
-                }
-                const currIdx = rootQueue.shift();
-                if (stackPlaced.has(currIdx)) continue;
-                stackPlaced.add(currIdx);
-                orderedStacks.push(stacks[currIdx]);
-                stackOutEdges[currIdx].forEach((nextIdx) => {
-                    if (!stackPlaced.has(nextIdx)) rootQueue.push(nextIdx);
-                });
-            }
+            // Order stacks left-to-right by shortest bridge wire distance (proximity) & minimal crossings
+            const orderedStacks = orderStacksByProximity(stacks, comp, jointToStackIdx);
 
             comp.columns = orderedStacks;
             comp.sharedIn = sharedWires.filter((sw) => sw.side === 'left' && sw.joints.some((jc) => compCodes.has(jc)));
@@ -575,6 +573,245 @@ function parseTableModel() {
     clusters.sort((a, b) => naturalJointCompare(a[0]?.code || '', b[0]?.code || ''));
 
     return { jointsList, jointCodes, clusters };
+}
+
+function isSelfLoopRow(row) {
+    if (!row) return false;
+    const f = (row.from || '').trim().toUpperCase();
+    const t = (row.to || '').trim().toUpperCase();
+    if (!f || !t || f !== t) return false;
+    const tokens = splitEndpointTokens(f);
+    if (tokens.length === 0 || !tokens.every(isJointCode)) return false;
+    const termF = (row.termF !== undefined ? row.termF : (row.terminal || '')).trim();
+    const termR = (row.termR || '').trim();
+    const wireColor = (row.wireColor || '').trim();
+    const bridgeSpec = (row.bridgeSpec || '').trim();
+    return Boolean(bridgeSpec || wireColor || (termF && termR));
+}
+
+function getSelfLoopDisplaySpec(w) {
+    const bs = (w.bridgeSpec || '').trim();
+    if (bs) return bs;
+    const fLines = (w.termF || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const rLines = (w.termR || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const detailLines = [];
+    const pushNonJointTerm = (lines) => {
+        lines.forEach((ln, idx) => {
+            if (idx === 0 && isJointTerminalPartName(ln)) return;
+            if (!detailLines.includes(ln)) detailLines.push(ln);
+        });
+    };
+    pushNonJointTerm(fLines);
+    pushNonJointTerm(rLines);
+    if (detailLines.length > 0) return detailLines.join('\n');
+    const parts = [`LOOP ${w.from}`];
+    if (w.wireColor) parts.push(w.wireColor);
+    return parts.join('\n');
+}
+
+function extractBridgeDistance(bridgeRow) {
+    const sources = [bridgeRow?.bridgeSpec, bridgeRow?.termF, bridgeRow?.termR];
+    for (const src of sources) {
+        const raw = (src || '').trim();
+        if (!raw) continue;
+        const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+        for (const line of lines) {
+            const lMatch = line.match(/\b(?:L|LEN|LENGTH)\s*=\s*(\d+(?:\.\d+)?)\b/i);
+            if (lMatch) {
+                const v = parseFloat(lMatch[1]);
+                if (Number.isFinite(v) && v > 0) return v;
+            }
+            const cctLenMatch = line.match(/^[A-Z0-9_-]+\s+(\d+(?:\.\d+)?)(?:\s|$)/i);
+            if (cctLenMatch) {
+                const v = parseFloat(cctLenMatch[1]);
+                if (Number.isFinite(v) && v > 0) return v;
+            }
+        }
+    }
+    return Infinity;
+}
+
+function orderStacksByProximity(stacks, comp, jointToStackIdx) {
+    const n = stacks.length;
+    if (n <= 1) return stacks.slice();
+
+    const pairMinDist = Array.from({ length: n }, () => new Array(n).fill(Infinity));
+    const pairConnected = Array.from({ length: n }, () => new Array(n).fill(false));
+    const dirCount = Array.from({ length: n }, () => new Array(n).fill(0));
+    const undirectedAdj = Array.from({ length: n }, () => new Set());
+    const edges = [];
+
+    comp.forEach((node) => {
+        const sFrom = jointToStackIdx.get(node.code);
+        node.bridges.forEach((b) => {
+            const sTo = jointToStackIdx.get(b.to);
+            if (sTo !== undefined && sTo !== sFrom) {
+                const dist = extractBridgeDistance(b);
+                pairConnected[sFrom][sTo] = true;
+                pairConnected[sTo][sFrom] = true;
+                if (dist < pairMinDist[sFrom][sTo]) {
+                    pairMinDist[sFrom][sTo] = dist;
+                    pairMinDist[sTo][sFrom] = dist;
+                }
+                dirCount[sFrom][sTo] += 1;
+                undirectedAdj[sFrom].add(sTo);
+                undirectedAdj[sTo].add(sFrom);
+            }
+        });
+    });
+
+    for (let u = 0; u < n; u++) {
+        for (let v = u + 1; v < n; v++) {
+            if (pairConnected[u][v]) {
+                edges.push({ u, v, dist: pairMinDist[u][v] });
+            }
+        }
+    }
+
+    if (edges.length === 0) return stacks.slice();
+
+    if (n === 2) {
+        if (dirCount[1][0] > dirCount[0][1]) return [stacks[1], stacks[0]];
+        return [stacks[0], stacks[1]];
+    }
+
+    const pos = new Array(n);
+    const scoreOrder = (order) => {
+        for (let i = 0; i < n; i++) pos[order[i]] = i;
+        let score = 0;
+        for (let e = 0; e < edges.length; e++) {
+            const { u, v, dist } = edges[e];
+            const span = Math.abs(pos[u] - pos[v]);
+            if (span > 1) {
+                // Heavily penalize separating closely spaced bridged joints
+                const proxWeight = 100000 / (Number.isFinite(dist) ? (dist + 50) : 4000);
+                score += (span - 1) * (1000 + proxWeight);
+            }
+            score += span * (Number.isFinite(dist) ? Math.log10(dist + 10) : 4);
+            if (dirCount[u][v] > dirCount[v][u] && pos[u] > pos[v]) score += 3;
+            if (dirCount[v][u] > dirCount[u][v] && pos[v] > pos[u]) score += 3;
+        }
+        for (let i = 0; i < n - 1; i++) {
+            if (naturalJointCompare(stacks[order[i]][0].code, stacks[order[i + 1]][0].code) > 0) {
+                score += 0.05;
+            }
+        }
+        return score;
+    };
+
+    const buildGreedyFrom = (start) => {
+        const order = [start];
+        const used = new Set([start]);
+        while (order.length < n) {
+            const cur = order[order.length - 1];
+            let bestNext = -1;
+            let bestCost = Infinity;
+
+            // Prefer directly bridged unvisited neighbor with shortest distance
+            undirectedAdj[cur].forEach((nb) => {
+                if (used.has(nb)) return;
+                const d = pairMinDist[cur][nb];
+                const remDeg = [...undirectedAdj[nb]].filter((x) => !used.has(x)).length;
+                const dirBonus = dirCount[cur][nb] > dirCount[nb][cur] ? -5 : 0;
+                const cost = (Number.isFinite(d) ? d : 999999) + remDeg * 0.5 + dirBonus;
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    bestNext = nb;
+                }
+            });
+
+            // Fallback: nearest unvisited node connected to any already-placed node
+            if (bestNext === -1) {
+                for (let cand = 0; cand < n; cand++) {
+                    if (used.has(cand)) continue;
+                    let minToPlaced = Infinity;
+                    for (let p = order.length - 1; p >= 0; p--) {
+                        if (pairConnected[order[p]][cand]) {
+                            const d = pairMinDist[order[p]][cand];
+                            const weighted = (order.length - 1 - p) * 10000 + (Number.isFinite(d) ? d : 5000);
+                            if (weighted < minToPlaced) minToPlaced = weighted;
+                        }
+                    }
+                    if (minToPlaced < bestCost) {
+                        bestCost = minToPlaced;
+                        bestNext = cand;
+                    }
+                }
+            }
+
+            if (bestNext === -1) {
+                for (let cand = 0; cand < n; cand++) {
+                    if (!used.has(cand)) {
+                        bestNext = cand;
+                        break;
+                    }
+                }
+            }
+            used.add(bestNext);
+            order.push(bestNext);
+        }
+        return order;
+    };
+
+    const improveOrder = (initial) => {
+        let best = initial.slice();
+        let bestScore = scoreOrder(best);
+        let improved = true;
+        let guard = 0;
+        while (improved && guard < 40) {
+            improved = false;
+            guard++;
+            // Try 2-opt reversals & pairwise swaps
+            for (let i = 0; i < n - 1; i++) {
+                for (let j = i + 1; j < n; j++) {
+                    const cand = best.slice();
+                    // Swap i and j
+                    const tmp = cand[i];
+                    cand[i] = cand[j];
+                    cand[j] = tmp;
+                    const sSwap = scoreOrder(cand);
+                    if (sSwap < bestScore - 1e-6) {
+                        best = cand;
+                        bestScore = sSwap;
+                        improved = true;
+                    }
+                    if (j - i > 1) {
+                        const rev = best.slice();
+                        let l = i;
+                        let r = j;
+                        while (l < r) {
+                            const t2 = rev[l];
+                            rev[l] = rev[r];
+                            rev[r] = t2;
+                            l++;
+                            r--;
+                        }
+                        const sRev = scoreOrder(rev);
+                        if (sRev < bestScore - 1e-6) {
+                            best = rev;
+                            bestScore = sRev;
+                            improved = true;
+                        }
+                    }
+                }
+            }
+        }
+        return { order: best, score: bestScore };
+    };
+
+    let globalBest = null;
+    for (let s = 0; s < n; s++) {
+        const res = improveOrder(buildGreedyFrom(s));
+        if (!globalBest || res.score < globalBest.score) {
+            globalBest = res;
+        }
+        const revRes = improveOrder(res.order.slice().reverse());
+        if (revRes.score < globalBest.score) {
+            globalBest = revRes;
+        }
+    }
+
+    return (globalBest ? globalBest.order : stacks.map((_, i) => i)).map((idx) => stacks[idx]);
 }
 
 function getLatestJointCode() {
@@ -591,7 +828,9 @@ function getLatestJointCode() {
 function getRowKind(row, jointCodes) {
     const f = (row.from || '').trim().toUpperCase();
     const t = (row.to || '').trim().toUpperCase();
-    if (f && t && f === t) return 'center';
+    if (f && t && f === t) {
+        return isSelfLoopRow(row) ? 'loop' : 'center';
+    }
     const fTokens = splitEndpointTokens(f);
     const tTokens = splitEndpointTokens(t);
     const fHasJoint = fTokens.some((tok) => jointCodes.has(tok) || isJointCode(tok));
@@ -607,7 +846,7 @@ function addJointCenterRow(focusNew = false) {
     const existingCenters = appState.rows.filter((r) => {
         const f = (r.from || '').trim().toUpperCase();
         const t = (r.to || '').trim().toUpperCase();
-        return f && f === t;
+        return f && f === t && !isSelfLoopRow(r);
     });
     const nextNum = existingCenters.length + 1;
     const jCode = 'J' + nextNum;
@@ -719,11 +958,14 @@ function updateRow(rowId, field, value) {
         const kind = getRowKind(r, jointCodes);
         tr.classList.toggle('row-center', kind === 'center');
         tr.classList.toggle('row-midstrip', kind === 'midstrip');
+        tr.classList.toggle('row-loop', kind === 'loop');
 
         const jointTag = tr.querySelector('.row-tag-joint');
         const midTag = tr.querySelector('.row-tag-mid');
+        const loopTag = tr.querySelector('.row-tag-loop');
         if (jointTag) jointTag.classList.toggle('hidden', kind !== 'center');
         if (midTag) midTag.classList.toggle('hidden', kind !== 'midstrip');
+        if (loopTag) loopTag.classList.toggle('hidden', kind !== 'loop');
     });
 
     updateTitleBlockAndWatermark();
@@ -773,28 +1015,43 @@ function loadSampleDiagram() {
     appState.selectedSectionCode = null;
     appState.selectedRowId = null;
     appState.rows = [
-        // Section J1: Multi-branch mixed terminal & joint spec variations
+        // Section J1: Multi-branch + Self-Loop CCT (J1 -> J1)
         { id: generateId(), termF: 'B1\nES2000-2\nL=50\nCH/C:3.20~3.80', from: 'J1', to: 'J1', termR: '', wireColor: '' },
         { id: generateId(), termF: '7116-2873\n101 1250\nAESSX 0.75f W', from: '11', to: 'J1', termR: 'B1\nES2000-2 L=50', wireColor: 'W' },
         { id: generateId(), termF: 'B1', from: 'J1', to: '14', termR: '1241396-1\n102 450\nAVSS 0.5 R-W', wireColor: 'R-W' },
         { id: generateId(), termF: 'B1', from: 'J1', to: '22', termR: '7116-3250\n103 620\nAV 1.25 B-W', wireColor: 'B-W' },
+        { id: generateId(), termF: 'B1', from: 'J1', to: 'J1', termR: 'B1', bridgeSpec: '104 95\nAVSS 0.5 Y-B', wireColor: 'Y-B' },
 
-        // Section J2: Bridge connection with striped wire and mid-stripping
-        { id: generateId(), termF: 'B2\nES2000-1\nL=40', from: 'J2', to: 'J2', termR: '', wireColor: '' },
-        { id: generateId(), termF: 'B2', from: 'J2', to: 'J43', termR: 'B-14', bridgeSpec: '504A 2410\nAEX 8f W-L', wireColor: 'W-L' },
-        { id: generateId(), termF: '4455-11\n201 180\nAVSS 0.85 Y', from: '5', to: 'J2', termR: 'B2', wireColor: 'Y' },
-        { id: generateId(), termF: 'B2', from: 'J2', to: '18', termR: '7116-1467\n202 340\nAVSS 0.5 G-R', wireColor: 'G-R' },
+        // Section J2 — J3 — J13: Multi-joint bridged chain with varying C-LENGTH distances & multi-hop jumper
+        { id: generateId(), termF: 'B-5.5\nES2000-2\nL=50', from: 'J13', to: 'J13', termR: '', wireColor: '' },
+        { id: generateId(), termF: '7116-2874\n1000 1150\nAVS 0.5 B', from: '13', to: 'J13', termR: 'B-5.5', wireColor: 'B' },
+        { id: generateId(), termF: 'B-5.5', from: 'J13', to: '25', termR: '7116-4025\n1001 970\nAVS 0.5 G-R', wireColor: 'G-R' },
+        { id: generateId(), termF: 'B-5.5', from: 'J13', to: '26', termR: '7116-4025\n1002 890\nAVS 0.5 L', wireColor: 'L' },
+        { id: generateId(), termF: 'B-5.5', from: 'J13', to: 'J3', termR: 'B-14', bridgeSpec: '1413 180\nAVS 2 B', wireColor: 'B' },
+        { id: generateId(), termF: 'B-5.5', from: 'J13', to: 'J2', termR: 'B-8', bridgeSpec: '504A 1850\nAEX 5 W-L', wireColor: 'W-L' },
 
-        // Section J4,J5: Comma-grouped multi-joint section with asymmetric branches
+        { id: generateId(), termF: 'B-14\nES2000-3\nL=80', from: 'J3', to: 'J3', termR: '', wireColor: '' },
+        { id: generateId(), termF: '1241396-1\n782 1070\nAVSS 1.25 B', from: '38', to: 'J3', termR: 'B-14', wireColor: 'B' },
+        { id: generateId(), termF: '929974-1\n1526 3000\nAVSS 0.85 Y', from: '86', to: 'J3', termR: 'B-14', wireColor: 'Y' },
+        { id: generateId(), termF: 'B-14', from: 'J3', to: '45', termR: '8110-3060\n501D 760\nAEX 5 R', wireColor: 'R' },
+        { id: generateId(), termF: 'B-14', from: 'J3', to: '34', termR: '22124492070\n1563 1190\nAVS 2 B', wireColor: 'B' },
+        { id: generateId(), termF: 'B-14', from: 'J3', to: 'J2', termR: 'B-8', bridgeSpec: '501C 110\nAEX 5 B-W', wireColor: 'B-W' },
+
+        { id: generateId(), termF: 'B-8\nES2000-3\nL=80', from: 'J2', to: 'J2', termR: '', wireColor: '' },
+        { id: generateId(), termF: '8100-3258\n501A 1300\nAEX 5 B', from: '39', to: 'J2', termR: 'B-8', wireColor: 'B' },
+        { id: generateId(), termF: 'B-8', from: 'J2', to: '54', termR: '8100-2566\n822 720\nAVS 0.5 O', wireColor: 'O' },
+        { id: generateId(), termF: 'B-8', from: 'J2', to: '84', termR: '7116-2874\n1418 2890\nAV 2 B', wireColor: 'B' },
+
+        // Section J4,J5: Comma-grouped + bridge with mid-stripping
         { id: generateId(), termF: 'B-5.5\nES2000-3\nL=75', from: 'J4', to: 'J4', termR: '', wireColor: '' },
         { id: generateId(), termF: 'R8-6\n504 310\nAEX 8f B', from: '43A', to: 'J4', termR: 'B-5.5', wireColor: 'B' },
-        { id: generateId(), termF: 'B-5.5', from: 'J4', to: 'J5', termR: '565200\nES2000-2 L=40', bridgeSpec: 'J4-J5 Link\nAVSS 2 G', wireColor: 'G' },
+        { id: generateId(), termF: 'B-5.5', from: 'J4', to: 'J5', termR: '565200\nES2000-2 L=40', bridgeSpec: '505 220\nAVSS 2 G', wireColor: 'G' },
         { id: generateId(), termF: '565200\nES2000-2\nL=40', from: 'J5', to: 'J5', termR: '', wireColor: '' },
         { id: generateId(), termF: '1241418-4\n506 480\nAVXS 3 O', from: '3', to: 'J5', termR: '565200', wireColor: 'O' }
     ];
     refreshUI();
     fitView();
-    showToast('SAMPLE LOADED (ADVANCED VARIATIONS & STRIPED WIRES)');
+    showToast('SAMPLE LOADED (MULTI-JOINT BRIDGE, PROXIMITY & SELF-LOOP)');
 }
 
 // ==========================================
@@ -1414,6 +1671,7 @@ function createDataRowEl(row, idxInGroup, group, jointCodes, isLastRow, animateI
     tr.dataset.lastRow = String(isLastRow);
     if (kind === 'center') tr.classList.add('row-center');
     if (kind === 'midstrip') tr.classList.add('row-midstrip');
+    if (kind === 'loop') tr.classList.add('row-loop');
     if (animateIn) tr.classList.add('is-streaming-in');
 
     tr.innerHTML = `
@@ -1426,6 +1684,7 @@ function createDataRowEl(row, idxInGroup, group, jointCodes, isLastRow, animateI
                 >${escapeHtml(row.termF !== undefined ? row.termF : (row.terminal || ''))}</textarea>
                 <span class="row-tag row-tag-joint ${kind === 'center' ? '' : 'hidden'}">JOINT</span>
                 <span class="row-tag row-tag-mid ${kind === 'midstrip' ? '' : 'hidden'}">MID</span>
+                <span class="row-tag row-tag-loop ${kind === 'loop' ? '' : 'hidden'}">LOOP</span>
             </div>
         </td>
         <td>
@@ -1609,8 +1868,52 @@ function getBranchItemMetrics(row, sideField) {
     return { row, lines, textW, halfH };
 }
 
+function getSelfLoopItemMetrics(row) {
+    const raw = (row.loopSpec || '').trim();
+    const lines = raw ? raw.split('\n').filter((l) => l.trim()) : ['LOOP'];
+    const branchFont = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const tagFont = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const textW = Math.max(
+        measureTextWidthPx('[LOOP]', tagFont),
+        measureTextWidthPx(lines, branchFont)
+    );
+    const totalLines = lines.length + 1; // include [LOOP] tag above spec
+    const halfH = Math.max(30, Math.ceil((totalLines * 15) / 2) + 14);
+    return { row, lines, textW, halfH, isSelfLoop: true };
+}
+
+function buildSelfLoopPoints(edgeX, jY, loopY, side = 'right') {
+    const dir = side === 'left' ? -1 : 1;
+    const kneeX = edgeX + dir * 46;
+    const tipX = edgeX + dir * 106;
+    const loopR = 11;
+    const pts = [
+        [edgeX, jY - 3],
+        [kneeX, loopY - loopR],
+        [tipX, loopY - loopR]
+    ];
+    // Smooth 180-degree U-turn arc around (tipX, loopY)
+    const steps = 6;
+    for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const angle = side === 'left'
+            ? (-Math.PI / 2 - t * Math.PI)
+            : (-Math.PI / 2 + t * Math.PI);
+        pts.push([
+            +(tipX + Math.cos(angle) * loopR).toFixed(2),
+            +(loopY + Math.sin(angle) * loopR).toFixed(2)
+        ]);
+    }
+    pts.push(
+        [tipX, loopY + loopR],
+        [kneeX, loopY + loopR],
+        [edgeX, jY + 3]
+    );
+    return { pts, dir, kneeX, tipX, loopR };
+}
+
 function computeSideBranchOffsets(items, side, centerY, mode) {
-    // mode: 'normal' | 'reserveCenter' | 'belowCenter'
+    // mode: 'normal' | 'reserveCenter' | 'belowCenter' | 'bridgeTop' | 'bridgeBottom'
     if (items.length === 0) {
         return { ys: [], topExtent: 0, bottomExtent: 0 };
     }
@@ -1623,6 +1926,19 @@ function computeSideBranchOffsets(items, side, centerY, mode) {
         for (let i = 0; i < items.length; i++) {
             if (i > 0) curY += items[i - 1].halfH + items[i].halfH + gap;
             ys[i] = curY;
+        }
+    } else if (mode === 'bridgeTop') {
+        // Reserve top lane above centerY for upward/top bridge; stack CCTs cleanly downward below centerY
+        let curY = centerY + 22 + items[0].halfH;
+        for (let i = 0; i < items.length; i++) {
+            if (i > 0) curY += items[i - 1].halfH + items[i].halfH + gap;
+            ys[i] = curY;
+        }
+    } else if (mode === 'bridgeBottom') {
+        // Reserve bottom lane below centerY for downward/bottom bridge; stack CCTs cleanly upward above centerY
+        ys[items.length - 1] = centerY - 22 - items[items.length - 1].halfH;
+        for (let i = items.length - 2; i >= 0; i--) {
+            ys[i] = ys[i + 1] - items[i + 1].halfH - items[i].halfH - gap;
         }
     } else if (items.length === 1) {
         if (mode === 'reserveCenter') {
@@ -1701,7 +2017,7 @@ function computeMidStripOffsets(midStrips, centerY) {
  * Compute clean horizontal & vertical metrics for a single Joint Node
  * using real measured text widths and exact dynamic line heights so text NEVER overlaps.
  */
-function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false) {
+function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false, bridgeAlign = 'top') {
     const branchFont = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     const tagFont = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     const midCount = joint.midStrips.length;
@@ -1711,13 +2027,58 @@ function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false
 
     const inItems = joint.incoming.map((r) => getBranchItemMetrics(r, 'termF'));
     const outItems = joint.outgoing.map((r) => getBranchItemMetrics(r, 'termR'));
+    const loopItems = (joint.selfLoops || []).map((r) => getSelfLoopItemMetrics(r));
 
-    const leftMode = midCount > 1 ? 'belowCenter' : ((hasLeftBridge || midCount === 1) ? 'reserveCenter' : 'normal');
-    const rightMode = midCount > 1 ? 'belowCenter' : ((hasRightBridge || midCount === 1) ? 'reserveCenter' : 'normal');
+    // Place self-loops on the majority side of terminal point branches in this joint section
+    // (e.g. if 5 of 6 CCTs have point ends on LEFT/FROM and joint on RIGHT/TO, loop goes on LEFT)
+    let loopSide = 'right';
+    if (loopItems.length > 0) {
+        const leftPointCount = joint.incoming.filter((r) => !r.isCrossSection).length;
+        const rightPointCount = joint.outgoing.filter((r) => !r.isCrossSection).length;
+        if (leftPointCount > rightPointCount) {
+            loopSide = 'left';
+        } else if (rightPointCount > leftPointCount) {
+            loopSide = 'right';
+        } else if (inItems.length > outItems.length) {
+            loopSide = 'left';
+        } else if (outItems.length > inItems.length) {
+            loopSide = 'right';
+        } else {
+            loopSide = (!hasLeftBridge && hasRightBridge) ? 'left' : 'right';
+        }
+    }
 
-    const inLayout = computeSideBranchOffsets(inItems, 'left', 0, leftMode);
-    const outLayout = computeSideBranchOffsets(outItems, 'right', 0, rightMode);
+    const leftAllItems = loopSide === 'left' ? [...inItems, ...loopItems] : inItems;
+    const rightAllItems = loopSide === 'right' ? [...outItems, ...loopItems] : outItems;
+
+    let leftMode = 'normal';
+    let rightMode = 'normal';
+    if (midCount > 1) {
+        leftMode = 'belowCenter';
+        rightMode = 'belowCenter';
+    } else if (midCount === 1) {
+        leftMode = 'reserveCenter';
+        rightMode = 'reserveCenter';
+    } else if (bridgeAlign === 'top') {
+        leftMode = hasLeftBridge ? 'bridgeBottom' : 'normal';
+        rightMode = hasRightBridge ? 'bridgeTop' : 'normal';
+    } else if (bridgeAlign === 'bottom') {
+        leftMode = hasLeftBridge ? 'bridgeTop' : 'normal';
+        rightMode = hasRightBridge ? 'bridgeBottom' : 'normal';
+    } else {
+        leftMode = hasLeftBridge ? 'reserveCenter' : 'normal';
+        rightMode = hasRightBridge ? 'reserveCenter' : 'normal';
+    }
+
+    const inLayout = computeSideBranchOffsets(leftAllItems, 'left', 0, leftMode);
+    const outLayout = computeSideBranchOffsets(rightAllItems, 'right', 0, rightMode);
     const midLayout = computeMidStripOffsets(joint.midStrips, 0);
+
+    const inRelYs = inLayout.ys.slice(0, inItems.length);
+    const outRelYs = outLayout.ys.slice(0, outItems.length);
+    const loopRelYs = loopSide === 'left'
+        ? inLayout.ys.slice(inItems.length)
+        : outLayout.ys.slice(outItems.length);
 
     const specBottom = 14 + specLines * 13 + 18;
     const nodeTop = 48;
@@ -1727,18 +2088,31 @@ function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false
 
     // Measure horizontal text spans so borders NEVER overlap text
     const branchArmLen = 160;
+    const loopArmLen = 122;
     const textGap = 18;
-    let maxInExtent = inItems.length > 0 ? (halfBoxW + branchArmLen + textGap) : (halfBoxW + 62);
+    let maxInExtent = leftAllItems.length > 0 ? (halfBoxW + branchArmLen + textGap) : (halfBoxW + 62);
     inItems.forEach((it) => {
         const span = halfBoxW + branchArmLen + textGap + it.textW;
         if (span > maxInExtent) maxInExtent = span;
     });
+    if (loopSide === 'left') {
+        loopItems.forEach((it) => {
+            const span = halfBoxW + loopArmLen + textGap + it.textW;
+            if (span > maxInExtent) maxInExtent = span;
+        });
+    }
 
-    let maxOutExtent = outItems.length > 0 ? (halfBoxW + branchArmLen + textGap) : (halfBoxW + 62);
+    let maxOutExtent = rightAllItems.length > 0 ? (halfBoxW + branchArmLen + textGap) : (halfBoxW + 62);
     outItems.forEach((it) => {
         const span = halfBoxW + branchArmLen + textGap + it.textW;
         if (span > maxOutExtent) maxOutExtent = span;
     });
+    if (loopSide === 'right') {
+        loopItems.forEach((it) => {
+            const span = halfBoxW + loopArmLen + textGap + it.textW;
+            if (span > maxOutExtent) maxOutExtent = span;
+        });
+    }
 
     let maxMidLeftExtent = 0;
     let maxMidRightExtent = 0;
@@ -1769,10 +2143,13 @@ function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false
         reqRight,
         inItems,
         outItems,
+        loopItems,
+        loopSide,
         leftMode,
         rightMode,
-        inRelYs: inLayout.ys,
-        outRelYs: outLayout.ys,
+        inRelYs,
+        outRelYs,
+        loopRelYs,
         midRelYs: midLayout.ys
     };
 }
@@ -1871,8 +2248,245 @@ function getMidStripVisualSpans(row) {
 }
 
 /**
+ * Compute non-overlapping cluster-local bridge routes (relative to startX = 0, centerY = 0)
+ * shared identically by Canvas, PDF/PNG exports, and Excel DrawingML exports.
+ * - Adjacent bridges (|colR - colL| === 1): clean top/middle/bottom channel routing with label in open space.
+ * - Multi-hop bridges (|colR - colL| > 1): dedicated overhead/underneath highway lanes that NEVER cross intermediate joints.
+ */
+function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, bridgeAlign = 'top') {
+    const localPos = {};
+    const localMetrics = {};
+    colMetrics.forEach((cm, cIdx) => {
+        const colX = colOffsets[cIdx];
+        cm.stack.forEach((j, sIdx) => {
+            localPos[j.code] = { x: colX, y: cm.yOffsets[sIdx], colIdx: cIdx, joint: j };
+            localMetrics[j.code] = cm.jMetrics[sIdx];
+        });
+    });
+
+    // Collect unique bridge records (supporting multiple parallel bridges with distinct row IDs)
+    const rawBridges = [];
+    const seenKeys = new Set();
+    comp.forEach((joint) => {
+        joint.bridges.forEach((b, bIdx) => {
+            const pFrom = localPos[joint.code];
+            const pTo = localPos[b.to];
+            if (!pFrom || !pTo) return;
+            const dedupeKey = b.id ? `${joint.code}->${b.to}#${b.id}` : `${joint.code}->${b.to}#${bIdx}`;
+            if (seenKeys.has(dedupeKey)) return;
+            seenKeys.add(dedupeKey);
+
+            const colA = pFrom.colIdx;
+            const colB = pTo.colIdx;
+            const leftCode = colA <= colB ? joint.code : b.to;
+            const rightCode = colA <= colB ? b.to : joint.code;
+            const colL = Math.min(colA, colB);
+            const colR = Math.max(colA, colB);
+            const pairId = `${leftCode}|${rightCode}`;
+            const bridgeText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
+
+            rawBridges.push({
+                bridge: b,
+                fromCode: joint.code,
+                toCode: b.to,
+                leftCode,
+                rightCode,
+                colL,
+                colR,
+                span: colR - colL,
+                pairId,
+                bridgeText
+            });
+        });
+    });
+
+    // Group parallel bridges between the same pair of joints
+    const pairBuckets = new Map();
+    rawBridges.forEach((item) => {
+        if (!pairBuckets.has(item.pairId)) pairBuckets.set(item.pairId, []);
+        pairBuckets.get(item.pairId).push(item);
+    });
+
+    const routes = [];
+    let minRouteY = Infinity;
+    let maxRouteY = -Infinity;
+
+    const recordYRange = (y) => {
+        if (y - 30 < minRouteY) minRouteY = y - 30;
+        if (y + 30 > maxRouteY) maxRouteY = y + 30;
+    };
+
+    // 1. Adjacent bridges (span === 1) and same-column vertical bridges (span === 0)
+    rawBridges.forEach((item) => {
+        if (item.span > 1) return;
+        const pL = localPos[item.leftCode];
+        const pR = localPos[item.rightCode];
+        const mL = localMetrics[item.leftCode];
+        const mR = localMetrics[item.rightCode];
+        const bucket = pairBuckets.get(item.pairId) || [item];
+        const pIdx = bucket.indexOf(item);
+        const pCount = bucket.length;
+        const pOff = pCount > 1 ? (pIdx - (pCount - 1) / 2) * 34 : 0;
+
+        if (item.span === 0) {
+            // Vertical bridge between two comma-stacked joints inside the same column
+            const xEdge = pL.x + Math.max(mL.jointBoxW, mR.jointBoxW) / 2;
+            const bulgeX = xEdge + 46 + pIdx * 28;
+            const yTop = Math.min(pL.y, pR.y);
+            const yBot = Math.max(pL.y, pR.y);
+            const midY = (yTop + yBot) / 2;
+            routes.push({
+                ...item,
+                points: [[xEdge, pL.y], [bulgeX, pL.y], [bulgeX, pR.y], [xEdge, pR.y]],
+                labelX: bulgeX + 8,
+                labelY: midY,
+                labelAlign: 'left',
+                hitW: Math.max(96, measureTextWidthPx(item.bridgeText, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif') + 20)
+            });
+            recordYRange(midY);
+            return;
+        }
+
+        const xL = pL.x + mL.jointBoxW / 2;
+        const xR = pR.x - mR.jointBoxW / 2;
+        const yL = pL.y;
+        const yR = pR.y;
+        const knee1X = xL + 65;
+        const knee2X = xR - 65;
+
+        let points;
+        let laneY;
+        let segStartX;
+        let segEndX;
+
+        if (bridgeAlign === 'top') {
+            laneY = Math.min(yL, yR) + pOff;
+            if (yR < yL - 0.5 && Math.abs(pOff) < 0.5) {
+                // Clean diagonal rise at left joint's top branch slot, straight horizontal entry into right joint
+                points = [[xL, yL], [knee1X, yR], [xR, yR]];
+                segStartX = knee1X;
+                segEndX = xR;
+            } else if (Math.abs(yL - yR) < 0.5 && Math.abs(pOff) < 0.5) {
+                points = [[xL, yL], [xR, yR]];
+                segStartX = xL;
+                segEndX = xR;
+            } else {
+                points = [[xL, yL], [knee1X, laneY], [knee2X, laneY], [xR, yR]];
+                segStartX = knee1X;
+                segEndX = knee2X;
+            }
+        } else if (bridgeAlign === 'bottom') {
+            laneY = Math.max(yL, yR) + pOff;
+            if (yR > yL + 0.5 && Math.abs(pOff) < 0.5) {
+                // Clean diagonal drop at left joint's bottom branch slot, straight horizontal entry into right joint
+                points = [[xL, yL], [knee1X, yR], [xR, yR]];
+                segStartX = knee1X;
+                segEndX = xR;
+            } else if (Math.abs(yL - yR) < 0.5 && Math.abs(pOff) < 0.5) {
+                points = [[xL, yL], [xR, yR]];
+                segStartX = xL;
+                segEndX = xR;
+            } else {
+                points = [[xL, yL], [knee1X, laneY], [knee2X, laneY], [xR, yR]];
+                segStartX = knee1X;
+                segEndX = knee2X;
+            }
+        } else {
+            // Middle alignment
+            laneY = (yL + yR) / 2 + pOff;
+            if (Math.abs(yL - yR) < 0.5 && Math.abs(pOff) < 0.5) {
+                points = [[xL, yL], [xR, yR]];
+                segStartX = xL;
+                segEndX = xR;
+            } else {
+                points = [[xL, yL], [knee1X, laneY], [knee2X, laneY], [xR, yR]];
+                segStartX = knee1X;
+                segEndX = knee2X;
+            }
+        }
+
+        // Center bridge label inside the guaranteed-open gap corridor between the two columns
+        const leftCorridorEdge = pL.x + colMetrics[item.colL].reqRight - 20;
+        const rightCorridorEdge = pR.x - colMetrics[item.colR].reqLeft + 20;
+        const corridorMidX = (leftCorridorEdge + rightCorridorEdge) / 2;
+        const labelX = Math.max(segStartX + 34, Math.min(segEndX - 34, corridorMidX));
+
+        routes.push({
+            ...item,
+            points,
+            labelX,
+            labelY: laneY,
+            labelAlign: 'center',
+            hitW: Math.max(110, segEndX - segStartX - 16)
+        });
+        recordYRange(laneY);
+    });
+
+    // 2. Non-adjacent / Multi-hop bridges (span > 1): route on dedicated highway lanes clear of ALL intermediate joints
+    const multiHop = rawBridges
+        .filter((item) => item.span > 1)
+        .sort((a, b) => (a.span - b.span) || (a.colL - b.colL));
+
+    const useBottomHighway = bridgeAlign === 'bottom';
+    const highwayLanes = []; // each lane: [{ colL, colR, y }]
+
+    multiHop.forEach((item) => {
+        const pL = localPos[item.leftCode];
+        const pR = localPos[item.rightCode];
+        const mL = localMetrics[item.leftCode];
+        const mR = localMetrics[item.rightCode];
+
+        // Find extreme envelope across all columns spanned [colL .. colR] inclusive
+        let spanTopY = Infinity;
+        let spanBotY = -Infinity;
+        for (let c = item.colL; c <= item.colR; c++) {
+            if (colMetrics[c].colTopY < spanTopY) spanTopY = colMetrics[c].colTopY;
+            if (colMetrics[c].colBotY > spanBotY) spanBotY = colMetrics[c].colBotY;
+        }
+
+        // Assign first non-overlapping highway lane index
+        let laneIdx = 0;
+        while (laneIdx < highwayLanes.length) {
+            const conflicts = highwayLanes[laneIdx].some(
+                (occ) => !(item.colR <= occ.colL || item.colL >= occ.colR)
+            );
+            if (!conflicts) break;
+            laneIdx++;
+        }
+        if (!highwayLanes[laneIdx]) highwayLanes[laneIdx] = [];
+
+        const laneGap = 44;
+        const laneY = useBottomHighway
+            ? (spanBotY + 34 + laneIdx * laneGap)
+            : (spanTopY - 34 - laneIdx * laneGap);
+
+        highwayLanes[laneIdx].push({ colL: item.colL, colR: item.colR, y: laneY });
+
+        const xL = pL.x + mL.jointBoxW / 2;
+        const xR = pR.x - mR.jointBoxW / 2;
+        const exitKneeX = xL + 36;
+        const enterKneeX = xR - 36;
+        const labelX = (exitKneeX + enterKneeX) / 2;
+
+        routes.push({
+            ...item,
+            points: [[xL, pL.y], [exitKneeX, laneY], [enterKneeX, laneY], [xR, pR.y]],
+            labelX,
+            labelY: laneY,
+            labelAlign: 'center',
+            hitW: Math.max(120, enterKneeX - exitKneeX - 24),
+            isMultiHop: true
+        });
+        recordYRange(laneY);
+    });
+
+    return { routes, minRouteY, maxRouteY };
+}
+
+/**
  * Arrange clusters into a cleanly left-and-right justified horizontal-rectangle grid:
- * - Supports both horizontal bridge columns (e.g. J20 -> J21) and vertical comma stacks (e.g. J8, J9 in 1 section).
+ * - Supports horizontal bridge columns with Atas/Tengah/Bawah stepping, multi-hop highway lanes,
+ *   vertical comma stacks (e.g. J8, J9 in 1 section), and self-loop CCT wires.
  * - Guarantees zero overlap between branches, bridges, joint boxes, and section borders at any zoom level.
  */
 function buildClusterGridLayout(clusters) {
@@ -1880,15 +2494,17 @@ function buildClusterGridLayout(clusters) {
     const rowGap = 44;
     const boxHeaderPad = 46;
     const boxBottomPad = 26;
+    const bridgeAlign = appState.bridgeAlign || 'top';
 
     const measured = clusters.map((comp) => {
         const columns = comp.columns || comp.map((j) => [j]);
         const sharedIn = comp.sharedIn || [];
         const sharedOut = comp.sharedOut || [];
 
-        // Track which joints have incoming/outgoing horizontal bridges so centerY branches clear the bridge lane
+        // Track which joints have incoming/outgoing horizontal bridges so branches clear the bridge lane
         const hasIncomingBridge = new Set();
         const hasOutgoingBridge = new Set();
+        const colHasLeftBridge = new Array(columns.length).fill(false);
         const jointColIdx = new Map();
         columns.forEach((stack, cIdx) => stack.forEach((j) => jointColIdx.set(j.code, cIdx)));
 
@@ -1900,9 +2516,11 @@ function buildClusterGridLayout(clusters) {
                     if (cFrom < cTo) {
                         hasOutgoingBridge.add(j.code);
                         hasIncomingBridge.add(b.to);
+                        colHasLeftBridge[cTo] = true;
                     } else {
                         hasIncomingBridge.add(j.code);
                         hasOutgoingBridge.add(b.to);
+                        colHasLeftBridge[cFrom] = true;
                     }
                 }
             });
@@ -1916,9 +2534,10 @@ function buildClusterGridLayout(clusters) {
         const dynamicSharedGap = Math.max(36, sharedInSpanH, sharedOutSpanH);
 
         // Compute horizontal & vertical metrics for each column stack
+        // Anchor stack around its joint-node midpoint so relative Y stepping between columns is strictly preserved
         const colMetrics = columns.map((stack) => {
             const jMetrics = stack.map((j) =>
-                measureJointLayout(j, hasIncomingBridge.has(j.code), hasOutgoingBridge.has(j.code))
+                measureJointLayout(j, hasIncomingBridge.has(j.code), hasOutgoingBridge.has(j.code), bridgeAlign)
             );
 
             // Compute vertical offsets inside the stack
@@ -1928,10 +2547,10 @@ function buildClusterGridLayout(clusters) {
                 yOffsets.push(yOffsets[i - 1] + jMetrics[i - 1].bottomExtent + jMetrics[i].topExtent + sharedExtra);
             }
 
-            const stackTopEdge = yOffsets[0] - jMetrics[0].topExtent;
-            const stackBotEdge = yOffsets[stack.length - 1] + jMetrics[stack.length - 1].bottomExtent;
-            const midShift = (stackTopEdge + stackBotEdge) / 2;
-            const centeredYOffsets = yOffsets.map((y) => y - midShift);
+            const nodeMid = (yOffsets[0] + yOffsets[stack.length - 1]) / 2;
+            const anchoredYOffsets = yOffsets.map((y) => y - nodeMid);
+            const colTopY = anchoredYOffsets[0] - jMetrics[0].topExtent;
+            const colBotY = anchoredYOffsets[stack.length - 1] + jMetrics[stack.length - 1].bottomExtent;
 
             const reqLeftBase = Math.max(...jMetrics.map((m) => m.reqLeft));
             const reqRightBase = Math.max(...jMetrics.map((m) => m.reqRight));
@@ -1939,16 +2558,50 @@ function buildClusterGridLayout(clusters) {
             return {
                 stack,
                 jMetrics,
-                yOffsets: centeredYOffsets,
-                topExtent: (stackBotEdge - stackTopEdge) / 2,
-                bottomExtent: (stackBotEdge - stackTopEdge) / 2,
+                yOffsets: anchoredYOffsets,
+                topExtent: -colTopY,
+                bottomExtent: colBotY,
+                colTopY,
+                colBotY,
                 reqLeft: reqLeftBase,
                 reqRight: reqRightBase
             };
         });
 
-        // Account for shared comma wire horizontal width (e.g., 44 -> J8,J9 on left)
+        // Apply clean vertical stepping across bridged columns when bridgeAlign is 'top' or 'bottom':
+        // - 'top' (Atas): J1 sits lower-left, J2 steps UP to upper-right with its own vertical zone
+        // - 'bottom' (Bawah): J1 sits upper-left, J2 steps DOWN to lower-right with its own vertical zone
+        // - 'middle' (Tengah): bridged columns stay horizontally centered on the exact same axis
+        const colStepY = [0];
+        if (colMetrics.length > 1 && (bridgeAlign === 'top' || bridgeAlign === 'bottom')) {
+            const stepSign = bridgeAlign === 'top' ? -1 : 1;
+            const stepDelta = 112;
+            for (let c = 1; c < colMetrics.length; c++) {
+                colStepY.push(colHasLeftBridge[c] ? colStepY[c - 1] + stepSign * stepDelta : colStepY[c - 1]);
+            }
+        } else {
+            for (let c = 1; c < colMetrics.length; c++) colStepY.push(0);
+        }
 
+        // Center the whole cluster uniformly vertically while preserving exact relative joint Y positions
+        let rawMinY = Infinity;
+        let rawMaxY = -Infinity;
+        colMetrics.forEach((cm, c) => {
+            const topY = colStepY[c] + cm.colTopY;
+            const botY = colStepY[c] + cm.colBotY;
+            if (topY < rawMinY) rawMinY = topY;
+            if (botY > rawMaxY) rawMaxY = botY;
+        });
+        const clusterMidY = (rawMinY + rawMaxY) / 2;
+
+        colMetrics.forEach((cm, c) => {
+            const dy = colStepY[c] - clusterMidY;
+            cm.yOffsets = cm.yOffsets.map((y) => y + dy);
+            cm.colTopY += dy;
+            cm.colBotY += dy;
+        });
+
+        // Account for shared comma wire horizontal width (e.g., 44 -> J8,J9 on left)
         sharedIn.forEach((sw, idx) => {
             const targetCols = [...new Set(sw.joints.map((jc) => jointColIdx.get(jc)).filter((c) => c !== undefined))];
             const minCol = targetCols.length > 0 ? Math.min(...targetCols) : 0;
@@ -1968,17 +2621,19 @@ function buildClusterGridLayout(clusters) {
         let maxTop = 84;
         let maxBottom = 84;
         colMetrics.forEach((cm) => {
-            if (cm.topExtent > maxTop) maxTop = cm.topExtent;
-            if (cm.bottomExtent > maxBottom) maxBottom = cm.bottomExtent;
+            if (-cm.colTopY > maxTop) maxTop = -cm.colTopY;
+            if (cm.colBotY > maxBottom) maxBottom = cm.colBotY;
         });
 
         // Compute horizontal column offsets ensuring bridge labels & adjacent branch labels NEVER overlap
         const colOffsets = [0];
         for (let c = 1; c < colMetrics.length; c++) {
             let maxBridgeTextW = 0;
-            colMetrics[c - 1].stack.forEach((j) => {
+            comp.forEach((j) => {
+                const cFrom = jointColIdx.get(j.code);
                 j.bridges.forEach((b) => {
-                    if (jointColIdx.get(b.to) === c) {
+                    const cTo = jointColIdx.get(b.to);
+                    if ((cFrom === c - 1 && cTo === c) || (cFrom === c && cTo === c - 1)) {
                         const bText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
                         const w = measureTextWidthPx(bText, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
                         if (w > maxBridgeTextW) maxBridgeTextW = w;
@@ -1988,13 +2643,29 @@ function buildClusterGridLayout(clusters) {
 
             const leftHalfMax = Math.max(...colMetrics[c - 1].jMetrics.map((m) => m.jointBoxW / 2));
             const rightHalfMax = Math.max(...colMetrics[c].jMetrics.map((m) => m.jointBoxW / 2));
-            const minBridgeSpace = leftHalfMax + rightHalfMax + maxBridgeTextW + 96;
+            const minBridgeSpace = leftHalfMax + rightHalfMax + maxBridgeTextW + 110;
+            const corridorPad = bridgeAlign === 'middle' ? Math.max(36, maxBridgeTextW + 28) : 36;
             const pairSpacing = Math.max(
                 460,
-                colMetrics[c - 1].reqRight + colMetrics[c].reqLeft + 24,
+                colMetrics[c - 1].reqRight + colMetrics[c].reqLeft + corridorPad,
                 minBridgeSpace
             );
             colOffsets.push(colOffsets[c - 1] + pairSpacing);
+        }
+
+        // Compute exact bridge routes (including multi-hop highway lanes) and expand vertical bounds to enclose them
+        const { routes: bridgeRoutes, minRouteY, maxRouteY } = computeClusterBridgeRoutes(
+            comp,
+            colMetrics,
+            colOffsets,
+            jointColIdx,
+            bridgeAlign
+        );
+        if (Number.isFinite(minRouteY) && -minRouteY > maxTop) {
+            maxTop = -minRouteY;
+        }
+        if (Number.isFinite(maxRouteY) && maxRouteY > maxBottom) {
+            maxBottom = maxRouteY;
         }
 
         const leftMargin = colMetrics[0].reqLeft;
@@ -2017,6 +2688,7 @@ function buildClusterGridLayout(clusters) {
             columns,
             colMetrics,
             colOffsets,
+            bridgeRoutes,
             sharedIn,
             sharedOut,
             sharedInItems,
@@ -2170,7 +2842,61 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         });
     });
 
-    const drawnBridges = new Set();
+    const bridgeRoutes = layout.bridgeRoutes || [];
+
+    // 1. Bridges between joined Joint Centers (pre-routed non-overlapping adjacent & multi-hop highway lanes)
+    bridgeRoutes.forEach((route) => {
+        const b = route.bridge;
+        const worldPts = route.points.map(([lx, ly]) => [startX + lx, centerY + ly]);
+        const midX = startX + route.labelX;
+        const midY = centerY + route.labelY;
+
+        drawColoredWirePath(worldPts, b.wireColor, 2.2);
+
+        const bridgeText = route.bridgeText;
+        if (bridgeText) {
+            const lines = bridgeText.split('\n');
+            ctx.save();
+            ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = route.labelAlign || 'center';
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillText(lines[0], midX, midY - 7);
+            if (lines.length > 1) {
+                ctx.fillText(lines.slice(1).join(' '), midX, midY + 15);
+            }
+            ctx.restore();
+        }
+
+        if (collectSearchable) {
+            collectSearchable({
+                x: midX,
+                y: midY,
+                w: Math.max(110, route.hitW || 120),
+                h: 44,
+                text: [b.from, b.to, bridgeText, b.termF, b.termR, b.wireColor].filter(Boolean).join(' '),
+                rowId: b.id,
+                jointCode: route.fromCode,
+                sectionCode
+            });
+        }
+
+        if (collectHit && b.id) {
+            const bTxtW = measureTextWidthPx(bridgeText, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
+            const halfW = Math.max(58, bTxtW / 2 + 12);
+            collectHit({
+                type: 'cct',
+                sectionCode,
+                jointCode: route.fromCode,
+                rowId: b.id,
+                x0: midX - halfW,
+                y0: midY - 22,
+                x1: midX + halfW,
+                y1: midY + 22,
+                priority: 4
+            });
+        }
+    });
 
     comp.forEach((joint) => {
         const jCode = joint.code;
@@ -2179,66 +2905,6 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         const centerX = pos.x;
         const jY = pos.y;
         const halfBoxW = jm.jointBoxW / 2;
-
-        // 1. Bridge between joined Joint Centers
-        joint.bridges.forEach((b) => {
-            const targetPos = jointPositions[b.to];
-            const targetJm = jointMetricLookup[b.to];
-            if (!targetPos || !targetJm) return;
-            const pairKey = `${jCode}->${b.to}`;
-            if (drawnBridges.has(pairKey)) return;
-            drawnBridges.add(pairKey);
-
-            const targetHalfW = targetJm.jointBoxW / 2;
-            const x1 = centerX + halfBoxW;
-            const x2 = targetPos.x - targetHalfW;
-            const midX = (x1 + x2) / 2;
-            const midY = (jY + targetPos.y) / 2;
-
-            drawColoredWirePath([[x1, jY], [x2, targetPos.y]], b.wireColor, 2.2);
-
-            const bridgeText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
-            if (bridgeText) {
-                const lines = bridgeText.split('\n');
-                ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-                ctx.fillStyle = '#0f172a';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'alphabetic';
-                ctx.fillText(lines[0], midX, midY - 7);
-                if (lines.length > 1) {
-                    ctx.fillText(lines.slice(1).join(' '), midX, midY + 15);
-                }
-            }
-
-            if (collectSearchable) {
-                collectSearchable({
-                    x: midX,
-                    y: midY,
-                    w: Math.max(110, x2 - x1 - 12),
-                    h: 44,
-                    text: [b.from, b.to, bridgeText, b.termF, b.termR, b.wireColor].filter(Boolean).join(' '),
-                    rowId: b.id,
-                    jointCode: jCode,
-                    sectionCode
-                });
-            }
-
-            if (collectHit && b.id) {
-                const bTxtW = measureTextWidthPx(bridgeText, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
-                const halfW = Math.max(58, bTxtW / 2 + 12);
-                collectHit({
-                    type: 'cct',
-                    sectionCode,
-                    jointCode: jCode,
-                    rowId: b.id,
-                    x0: midX - halfW,
-                    y0: midY - 22,
-                    x1: midX + halfW,
-                    y1: midY + 22,
-                    priority: 4
-                });
-            }
-        });
 
         // 2. Middle Stripping Circuits
         const midCount = joint.midStrips.length;
@@ -2383,6 +3049,46 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
                     y0: branchY - Math.max(30, halfH),
                     x1: endX + 24 + txtW,
                     y1: branchY + halfH,
+                    priority: 4
+                });
+            }
+        });
+
+        // 4b. Same-Joint Self-Loop CCTs (e.g. FROM = J1, TO = J1: exits outward and loops back into the same terminal)
+        (joint.selfLoops || []).forEach((loopRow, lIdx) => {
+            const loopY = jY + (jm.loopRelYs?.[lIdx] || 0);
+            const side = jm.loopSide || 'right';
+            const edgeX = side === 'left' ? (centerX - halfBoxW) : (centerX + halfBoxW);
+            const geom = drawSelfLoopBranch(edgeX, jY, loopY, loopRow, side);
+
+            const txtW = measureTextWidthPx(loopRow.loopSpec || 'LOOP', '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
+            const labelAnchorX = geom.tipX + geom.dir * (geom.loopR + 14);
+            if (collectSearchable) {
+                const hlW = Math.max(130, txtW + 84);
+                collectSearchable({
+                    x: side === 'left' ? (labelAnchorX - txtW / 2) : (labelAnchorX + txtW / 2),
+                    y: loopY,
+                    w: hlW,
+                    h: 48,
+                    text: ['LOOP', loopRow.from, loopRow.to, loopRow.loopSpec, loopRow.termF, loopRow.termR, loopRow.wireColor].filter(Boolean).join(' '),
+                    rowId: loopRow.id,
+                    jointCode: jCode,
+                    sectionCode
+                });
+            }
+
+            if (collectHit && loopRow.id) {
+                const lineCnt = (loopRow.loopSpec || '').trim() ? loopRow.loopSpec.trim().split('\n').length + 1 : 2;
+                const halfH = Math.max(26, Math.ceil((lineCnt * 15) / 2) + 8);
+                collectHit({
+                    type: 'cct',
+                    sectionCode,
+                    jointCode: jCode,
+                    rowId: loopRow.id,
+                    x0: side === 'left' ? (labelAnchorX - txtW - 14) : (geom.kneeX - 10),
+                    y0: loopY - halfH,
+                    x1: side === 'left' ? (geom.kneeX + 10) : (labelAnchorX + txtW + 14),
+                    y1: loopY + halfH,
                     priority: 4
                 });
             }
@@ -2876,6 +3582,47 @@ function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
             ctx.fillText(line, textX, startTextY + i * 15);
         });
     }
+}
+
+function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') {
+    const geom = buildSelfLoopPoints(jointEdgeX, jointY, loopY, side);
+    drawColoredWirePath(geom.pts, loopRow.wireColor, 2.2);
+
+    // Subtle return arrowhead on the lower return leg pointing back into the joint terminal
+    const retMidX = (geom.kneeX + geom.tipX) / 2;
+    const retY = loopY + geom.loopR;
+    const backDir = -geom.dir;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(retMidX + backDir * 4.5, retY);
+    ctx.lineTo(retMidX - backDir * 3.5, retY - 4);
+    ctx.lineTo(retMidX - backDir * 3.5, retY + 4);
+    ctx.closePath();
+    ctx.fillStyle = '#7c3aed';
+    ctx.fill();
+
+    // Spec text with compact [LOOP] tag outside the U-turn
+    const rawSpec = (loopRow.loopSpec || '').trim();
+    const specLines = rawSpec ? rawSpec.split('\n').filter((l) => l.trim()) : [];
+    const totalLines = specLines.length + 1;
+    const totalH = totalLines * 14;
+    const startY = loopY - totalH / 2 + 7;
+    const textX = geom.tipX + geom.dir * (geom.loopR + 14);
+
+    ctx.textAlign = side === 'left' ? 'right' : 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillStyle = '#7c3aed';
+    ctx.fillText('[LOOP]', textX, startY);
+
+    ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillStyle = '#0f172a';
+    specLines.forEach((line, i) => {
+        ctx.fillText(line, textX, startY + (i + 1) * 14);
+    });
+    ctx.restore();
+
+    return geom;
 }
 
 function drawPointCircle(x, y, label) {
@@ -3536,7 +4283,40 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
         });
     };
 
-    const drawnBridges = new Set();
+    const bridgeRoutes = layout.bridgeRoutes || [];
+
+    // 2. Bridges between Joint Centers (pre-routed non-overlapping adjacent & multi-hop highway lanes)
+    bridgeRoutes.forEach((route) => {
+        const b = route.bridge;
+        const worldPts = route.points.map(([lx, ly]) => [startX + lx, centerY + ly]);
+        const midX = startX + route.labelX;
+        const midY = centerY + route.labelY;
+
+        builder.addColoredWire(worldPts, b.wireColor, 1.8);
+
+        const bridgeText = route.bridgeText;
+        if (bridgeText) {
+            const lines = bridgeText.split('\n');
+            const align = route.labelAlign || 'center';
+            const w1 = Math.max(76, Math.ceil(measureTextWidthPx(lines[0], '500 12px Arial, sans-serif') * 1.06) + 20);
+            const x1Box = align === 'left' ? midX : (midX - w1 / 2);
+            builder.addTextBox(x1Box, midY - 24, w1, 18, [lines[0]], {
+                textHex: '0F172A',
+                fontSizePt: 8.5,
+                align
+            });
+            if (lines.length > 1) {
+                const line2 = lines.slice(1).join(' ');
+                const w2 = Math.max(76, Math.ceil(measureTextWidthPx(line2, '500 12px Arial, sans-serif') * 1.06) + 20);
+                const x2Box = align === 'left' ? midX : (midX - w2 / 2);
+                builder.addTextBox(x2Box, midY + 4, w2, 18, [line2], {
+                    textHex: '0F172A',
+                    fontSizePt: 8.5,
+                    align
+                });
+            }
+        }
+    });
 
     comp.forEach((joint) => {
         const jCode = joint.code;
@@ -3545,44 +4325,6 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
         const centerX = pos.x;
         const jY = pos.y;
         const halfBoxW = jm.jointBoxW / 2;
-
-        // 2. Bridges between Joint Centers
-        joint.bridges.forEach((b) => {
-            const targetPos = jointPositions[b.to];
-            const targetJm = jointMetricLookup[b.to];
-            if (!targetPos || !targetJm) return;
-            const pairKey = `${jCode}->${b.to}`;
-            if (drawnBridges.has(pairKey)) return;
-            drawnBridges.add(pairKey);
-
-            const targetHalfW = targetJm.jointBoxW / 2;
-            const x1 = centerX + halfBoxW;
-            const x2 = targetPos.x - targetHalfW;
-            const midX = (x1 + x2) / 2;
-            const midY = (jY + targetPos.y) / 2;
-
-            builder.addColoredWire([[x1, jY], [x2, targetPos.y]], b.wireColor, 1.8);
-
-            const bridgeText = b.bridgeSpec || (b.termF !== b.termR ? b.termF : '');
-            if (bridgeText) {
-                const lines = bridgeText.split('\n');
-                const w1 = Math.max(76, Math.ceil(measureTextWidthPx(lines[0], '500 12px Arial, sans-serif') * 1.06) + 20);
-                builder.addTextBox(midX - w1 / 2, midY - 24, w1, 18, [lines[0]], {
-                    textHex: '0F172A',
-                    fontSizePt: 8.5,
-                    align: 'center'
-                });
-                if (lines.length > 1) {
-                    const line2 = lines.slice(1).join(' ');
-                    const w2 = Math.max(76, Math.ceil(measureTextWidthPx(line2, '500 12px Arial, sans-serif') * 1.06) + 20);
-                    builder.addTextBox(midX - w2 / 2, midY + 4, w2, 18, [line2], {
-                        textHex: '0F172A',
-                        fontSizePt: 8.5,
-                        align: 'center'
-                    });
-                }
-            }
-        });
 
         // 3. Middle Stripping Circuits (straight point-to-point)
         const midCount = joint.midStrips.length;
@@ -3676,6 +4418,24 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
             const pt = (row.to && (!jointCodes.has(row.to) || row.isCrossSection)) ? row.to : '';
             if (pt) addPointCircleShape(endX - 14, branchY - 15, pt);
             addMultilineSpec(endX + 16, branchY, row.termR, 'left', row.isCrossSection ? { boldFirstLine: true, firstLineHex: '0369A1' } : {});
+        });
+
+        // 5b. Same-Joint Self-Loop CCTs (exiting outward and looping back into the same joint terminal)
+        (joint.selfLoops || []).forEach((loopRow, lIdx) => {
+            const loopY = jY + (jm.loopRelYs?.[lIdx] || 0);
+            const side = jm.loopSide || 'right';
+            const edgeX = side === 'left' ? (centerX - halfBoxW) : (centerX + halfBoxW);
+            const geom = buildSelfLoopPoints(edgeX, jY, loopY, side);
+
+            builder.addColoredWire(geom.pts, loopRow.wireColor, 1.8);
+
+            const specLines = (loopRow.loopSpec || '').split('\n').map((s) => s.trim()).filter(Boolean);
+            const allLines = ['[LOOP]', ...specLines];
+            const anchorX = geom.tipX + geom.dir * (geom.loopR + 14);
+            addMultilineSpec(anchorX, loopY, allLines.join('\n'), side === 'left' ? 'right' : 'left', {
+                boldFirstLine: true,
+                firstLineHex: '7C3AED'
+            });
         });
 
         // 6. Center Joint Node (Badge Circle + Vertical Stub + Terminal Box + Spec)
@@ -4257,6 +5017,29 @@ function setSectionMode(mode) {
     showToast(toastLabels[nextMode]);
 }
 
+function syncBridgeAlignUI() {
+    const align = appState.bridgeAlign || 'top';
+    document.getElementById('btnBridgeTop')?.classList.toggle('is-active', align === 'top');
+    document.getElementById('btnBridgeMid')?.classList.toggle('is-active', align === 'middle');
+    document.getElementById('btnBridgeBot')?.classList.toggle('is-active', align === 'bottom');
+}
+
+function setBridgeAlign(align) {
+    const valid = ['top', 'middle', 'bottom'];
+    const nextAlign = valid.includes(align) ? align : 'top';
+    if (appState.bridgeAlign === nextAlign) return;
+    appState.bridgeAlign = nextAlign;
+    syncBridgeAlignUI();
+    renderDiagram();
+    fitView();
+    const toastLabels = {
+        top: 'BRIDGE ATAS: J1 KIRI BAWAH → J2 KANAN ATAS',
+        middle: 'BRIDGE TENGAH: SEJAJAR HORIZONTAL',
+        bottom: 'BRIDGE BAWAH: J1 KIRI ATAS → J2 KANAN BAWAH'
+    };
+    showToast(toastLabels[nextAlign]);
+}
+
 // ==========================================
 // EVENT BINDING & INITIALIZATION
 // ==========================================
@@ -4277,6 +5060,11 @@ function bindEvents() {
     document.getElementById('btnModeSplitComma')?.addEventListener('click', () => setSectionMode('split-comma'));
     document.getElementById('btnModeSplitAll')?.addEventListener('click', () => setSectionMode('split-all'));
     syncSectionModeUI();
+
+    document.getElementById('btnBridgeTop')?.addEventListener('click', () => setBridgeAlign('top'));
+    document.getElementById('btnBridgeMid')?.addEventListener('click', () => setBridgeAlign('middle'));
+    document.getElementById('btnBridgeBot')?.addEventListener('click', () => setBridgeAlign('bottom'));
+    syncBridgeAlignUI();
 
     document.getElementById('btnAddJointCenter')?.addEventListener('click', () => addJointCenterRow(true));
     document.getElementById('btnAddMidStrip')?.addEventListener('click', () => addMidStripRow(true));

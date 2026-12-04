@@ -511,6 +511,14 @@ textarea:focus-visible {
     background-color: rgba(0, 122, 255, 0.08);
 }
 
+.cct-table tbody tr.row-loop {
+    background-color: rgba(124, 58, 237, 0.055);
+}
+
+.cct-table tbody tr.row-loop:hover {
+    background-color: rgba(124, 58, 237, 0.1);
+}
+
 .cct-table td {
     padding: 6px;
     border-right: 1px solid var(--mac-border-subtle);
@@ -808,6 +816,10 @@ textarea:focus-visible {
 
 .row-tag-mid {
     color: var(--mac-accent);
+}
+
+.row-tag-loop {
+    color: #7c3aed;
 }
 
 .btn-row-icon {

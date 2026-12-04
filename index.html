@@ -176,6 +176,12 @@
                         <button type="button" id="btnModeSplitComma" class="comma-mode-btn" title="Pisahkan joint koma (J8,J9), jembatan antar joint tetap digabung">Pisah ,</button>
                         <button type="button" id="btnModeSplitAll" class="comma-mode-btn" title="Pisahkan semua section termasuk FROM J1 - TO J2 menjadi cabang TO J2 / FROM J1">Pisah J-J</button>
                     </div>
+                    <div class="comma-mode-switch" id="bridgeAlignSwitch" role="group" aria-label="Posisi Jembatan J-J" title="Atur posisi wire jembatan antar Joint (From J - To J) agar tidak tumpang tindih">
+                        <span class="comma-mode-label">Bridge</span>
+                        <button type="button" id="btnBridgeTop" class="comma-mode-btn is-active" title="Bridge di paling atas (J1 kiri bawah ke J2 kanan atas)">Atas</button>
+                        <button type="button" id="btnBridgeMid" class="comma-mode-btn" title="Bridge di tengah sejajar horizontal">Tengah</button>
+                        <button type="button" id="btnBridgeBot" class="comma-mode-btn" title="Bridge di paling bawah (J1 kiri atas ke J2 kanan bawah)">Bawah</button>
+                    </div>
                     <div class="viewport-controls">
                         <button type="button" id="btnZoomOut" class="btn-vp" title="Zoom Out">−</button>
                         <span id="zoomLevelLabel" class="zoom-label font-mono-tech">100%</span>
