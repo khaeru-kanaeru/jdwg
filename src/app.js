@@ -177,11 +177,32 @@ function splitEndpointTokens(val) {
 }
 
 function isJointTerminalName(termName) {
-    const clean = String(termName || '').trim().toUpperCase();
-    if (!clean) return false;
-    const firstToken = clean.split(/[\s\n]+/)[0];
-    if (/^[BRPS]\b/i.test(firstToken) || /^[BRPS]\d/.test(firstToken) || /^(55|565)\d{3}/.test(firstToken)) {
-        return true;
+    const lines = String(termName || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+    if (lines.length === 0) return false;
+    const firstLine = lines[0].toUpperCase();
+    const firstPart = firstLine.split(',')[0].trim();
+    if (!firstPart) return false;
+    return /^(?:[BRP](?:[-.\s]?\d|$)|55\d+00(?:\b|$)|565\d+00(?:\b|$))/i.test(firstPart);
+}
+
+function shouldSwapTerminalSides(from, to, termF, termR) {
+    const fTokens = splitEndpointTokens(from);
+    const tTokens = splitEndpointTokens(to);
+    const fromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
+    const toIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
+
+    // Direction of FROM/TO is never changed:
+    // - FROM = Point, TO = Jx  -> point is on the LEFT (termF = point, termR = joint)
+    // - FROM = Jx, TO = Point  -> point is on the RIGHT (termF = joint, termR = point)
+    // Swap ONLY the terminal descriptions when a joint terminal part sits on the point side.
+    if (toIsJoint && !fromIsJoint) {
+        return isJointTerminalName(termF) && !isJointTerminalName(termR);
+    }
+    if (fromIsJoint && !toIsJoint) {
+        return isJointTerminalName(termR) && !isJointTerminalName(termF);
     }
     return false;
 }
@@ -189,18 +210,12 @@ function isJointTerminalName(termName) {
 function normalizeAndSwapJointTerminal(row) {
     const f = String(row.from || '').trim().toUpperCase();
     const t = String(row.to || '').trim().toUpperCase();
-    const tf = String(row.termF || '').trim();
+    const tf = String(row.termF !== undefined ? row.termF : (row.terminal || '')).trim();
     const tr = String(row.termR || '').trim();
 
-    const fIsJoint = isJointCode(f);
-    const tIsJoint = isJointCode(t);
-
-    // If 'to' is a joint code but 'from' is a point, and termR is a joint terminal name while termF is not, swap endpoints
-    if (tIsJoint && !fIsJoint && isJointTerminalName(tr) && !isJointTerminalName(tf)) {
+    if (shouldSwapTerminalSides(f, t, tf, tr)) {
         return {
             ...row,
-            from: t,
-            to: f,
             termF: tr,
             termR: tf
         };
@@ -975,15 +990,21 @@ async function streamImportedRowsProgressively(parsedRows, jobId, sourceSheetNam
 
 function selectWorkbookTargetSheet(workbook) {
     const names = Array.isArray(workbook?.SheetNames) ? workbook.SheetNames : [];
-    if (names.length === 0) return { sheetName: null, isPpcs: false };
+    if (names.length === 0) return { sheetName: null, isPpcs: false, isJoint: false, isAutoDetected: false };
+
+    const exactJoint = names.find((name) => String(name || '').trim().toUpperCase() === 'JOINT');
+    if (exactJoint) return { sheetName: exactJoint, isPpcs: false, isJoint: true, isAutoDetected: true };
+
+    const partialJoint = names.find((name) => /(?:^|[\s_\-.])JOINT(?:$|[\s_\-.])/i.test(String(name || '').trim()));
+    if (partialJoint) return { sheetName: partialJoint, isPpcs: false, isJoint: true, isAutoDetected: true };
 
     const exactPpcs = names.find((name) => String(name || '').trim().toUpperCase() === 'PPCS');
-    if (exactPpcs) return { sheetName: exactPpcs, isPpcs: true };
+    if (exactPpcs) return { sheetName: exactPpcs, isPpcs: true, isJoint: false, isAutoDetected: true };
 
-    const partialPpcs = names.find((name) => /\bPPCS\b/i.test(String(name || '').trim()));
-    if (partialPpcs) return { sheetName: partialPpcs, isPpcs: true };
+    const partialPpcs = names.find((name) => /(?:^|[\s_\-.])PPCS(?:$|[\s_\-.])/i.test(String(name || '').trim()));
+    if (partialPpcs) return { sheetName: partialPpcs, isPpcs: true, isJoint: false, isAutoDetected: true };
 
-    return { sheetName: names[0], isPpcs: false };
+    return { sheetName: names[0], isPpcs: false, isJoint: false, isAutoDetected: false };
 }
 
 function handleExcelUpload(event) {
@@ -1015,12 +1036,12 @@ function handleExcelUpload(event) {
                     cellFormula: false,
                     sheetStubs: false
                 });
-                const { sheetName, isPpcs } = selectWorkbookTargetSheet(workbook);
+                const { sheetName, isAutoDetected } = selectWorkbookTargetSheet(workbook);
                 if (!sheetName) {
                     showToast('FILE EXCEL TIDAK MEMILIKI SHEET');
                     return;
                 }
-                if (isPpcs) {
+                if (isAutoDetected) {
                     detectedSheetLabel = `Sheet: ${sheetName}`;
                     showToast(`MENDETEKSI SHEET ${sheetName}...`);
                 }
@@ -1105,8 +1126,8 @@ function handleExcelUpload(event) {
                 const rowCells = matrix[r];
                 if (!Array.isArray(rowCells)) continue;
 
-                let from = cleanCellStr(rowCells[fromIdx]).toUpperCase();
-                let to = cleanCellStr(rowCells[toIdx]).toUpperCase();
+                const from = cleanCellStr(rowCells[fromIdx]).toUpperCase();
+                const to = cleanCellStr(rowCells[toIdx]).toUpperCase();
                 const jDwg = jDwgIdx !== -1 ? cleanCellStr(rowCells[jDwgIdx]).toUpperCase() : '';
 
                 // Filter strictly by J-Dwg when the J-Dwg column exists
@@ -1118,12 +1139,12 @@ function handleExcelUpload(event) {
                 let wireColor = colorIdx !== -1 ? cleanCellStr(rowCells[colorIdx]) : '';
                 let bridgeSpec = '';
 
-                // Smart joint terminal detection & auto-swapping
-                const swapped = normalizeAndSwapJointTerminal({ from, to, termF, termR });
-                from = swapped.from;
-                to = swapped.to;
-                termF = swapped.termF;
-                termR = swapped.termR;
+                const swapTermSides = shouldSwapTerminalSides(from, to, termF, termR);
+                if (swapTermSides) {
+                    const tmpTerm = termF;
+                    termF = termR;
+                    termR = tmpTerm;
+                }
 
                 if (isPPCSFormat) {
                     const cct = cctIdx !== -1 ? cleanCellStr(rowCells[cctIdx]) : '';
@@ -1144,10 +1165,19 @@ function handleExcelUpload(event) {
                         }
                     }
 
-                    const tubeF = tubeFIdx !== -1 ? cleanCellStr(rowCells[tubeFIdx]) : '';
-                    const tubeR = tubeRIdx !== -1 ? cleanCellStr(rowCells[tubeRIdx]) : '';
-                    const noteF = noteFIdx !== -1 ? cleanCellStr(rowCells[noteFIdx]) : '';
-                    const noteR = noteRIdx !== -1 ? cleanCellStr(rowCells[noteRIdx]) : '';
+                    let tubeF = tubeFIdx !== -1 ? cleanCellStr(rowCells[tubeFIdx]) : '';
+                    let tubeR = tubeRIdx !== -1 ? cleanCellStr(rowCells[tubeRIdx]) : '';
+                    let noteF = noteFIdx !== -1 ? cleanCellStr(rowCells[noteFIdx]) : '';
+                    let noteR = noteRIdx !== -1 ? cleanCellStr(rowCells[noteRIdx]) : '';
+
+                    if (swapTermSides) {
+                        const tmpTube = tubeF;
+                        tubeF = tubeR;
+                        tubeR = tmpTube;
+                        const tmpNote = noteF;
+                        noteF = noteR;
+                        noteR = tmpNote;
+                    }
 
                     const cctLenLine = [cct, cLen].filter(Boolean).join(' ');
                     const wireLines = [cctLenLine, wire].filter(Boolean);
