@@ -23,7 +23,7 @@ const appState = {
     selectedRowId: null,
     hitTargets: [],
     importJobId: 0,
-    mergeCommaJoints: true,
+    sectionMode: 'merge', // 'merge' | 'split-comma' | 'split-all'
     isExporting: false,
     lastExportBaseName: ''
 };
@@ -337,8 +337,13 @@ function parseTableModel() {
     const jointsList = Array.from(jointsMap.values());
     const defaultJoint = jointsList[0] || null;
 
-    // Track comma-separated multi-terminal groups & shared wires (controlled by mergeCommaJoints toggle)
-    const mergeComma = appState.mergeCommaJoints !== false;
+    // Track section grouping mode:
+    // - 'merge': combine comma joints (J8,J9) and bridged joints (J1 -> J2)
+    // - 'split-comma': separate comma joints (J8,J9), keep bridged joints (J1 -> J2) connected
+    // - 'split-all': separate all joints including bridges (FROM J1 - TO J2 becomes TO J2 / FROM J1 branch)
+    const sectionMode = appState.sectionMode || 'merge';
+    const mergeComma = sectionMode === 'merge';
+    const splitBridges = sectionMode === 'split-all';
     const commaSectionPairs = [];
     const stackSiblingPairs = [];
     const sharedWires = [];
@@ -366,10 +371,31 @@ function parseTableModel() {
                 commaSectionPairs.push(toJoints);
                 stackSiblingPairs.push(toJoints);
             }
+            const extraSpec = (w.bridgeSpec || '').trim();
             fromJoints.forEach((jf) => {
                 toJoints.forEach((jt) => {
                     if (jf !== jt) {
-                        jointsMap.get(jf).bridges.push({ ...w, from: jf, to: jt });
+                        if (splitBridges) {
+                            // Split bridge into dedicated cross-section branches:
+                            // - Section jf gets an outgoing (right) branch labeled "TO <jt>"
+                            // - Section jt gets an incoming (left) branch labeled "FROM <jf>"
+                            jointsMap.get(jf).outgoing.push({
+                                ...w,
+                                from: jf,
+                                to: jt,
+                                termR: [`TO ${jt}`, extraSpec].filter(Boolean).join('\n'),
+                                isCrossSection: true
+                            });
+                            jointsMap.get(jt).incoming.push({
+                                ...w,
+                                from: jf,
+                                to: jt,
+                                termF: [`FROM ${jf}`, extraSpec].filter(Boolean).join('\n'),
+                                isCrossSection: true
+                            });
+                        } else {
+                            jointsMap.get(jf).bridges.push({ ...w, from: jf, to: jt });
+                        }
                     }
                 });
             });
@@ -2791,7 +2817,7 @@ function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
 
     drawColoredWirePath(wirePts, row.wireColor, 2.2);
 
-    const pointLabel = (row.from && !jointCodes.has(row.from)) ? row.from : '';
+    const pointLabel = (row.from && (!jointCodes.has(row.from) || row.isCrossSection)) ? row.from : '';
     if (pointLabel) {
         drawPointCircle(endX + 14, branchY - 15, pointLabel);
     }
@@ -2803,12 +2829,15 @@ function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
 
-        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#0f172a';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
 
         lines.forEach((line, i) => {
+            const isCrossHeader = Boolean(row.isCrossSection && i === 0);
+            ctx.font = isCrossHeader
+                ? '700 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'
+                : '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.fillStyle = isCrossHeader ? '#0369a1' : '#0f172a';
             ctx.fillText(line, textX, startTextY + i * 15);
         });
     }
@@ -2823,7 +2852,7 @@ function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
 
     drawColoredWirePath(wirePts, row.wireColor, 2.2);
 
-    const pointLabel = (row.to && !jointCodes.has(row.to)) ? row.to : '';
+    const pointLabel = (row.to && (!jointCodes.has(row.to) || row.isCrossSection)) ? row.to : '';
     if (pointLabel) {
         drawPointCircle(endX - 14, branchY - 15, pointLabel);
     }
@@ -2835,12 +2864,15 @@ function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
         const totalHeight = lines.length * 15;
         const startTextY = branchY - totalHeight / 2 + 7;
 
-        ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#0f172a';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
 
         lines.forEach((line, i) => {
+            const isCrossHeader = Boolean(row.isCrossSection && i === 0);
+            ctx.font = isCrossHeader
+                ? '700 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'
+                : '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.fillStyle = isCrossHeader ? '#0369a1' : '#0f172a';
             ctx.fillText(line, textX, startTextY + i * 15);
         });
     }
@@ -3325,9 +3357,11 @@ function createExcelDrawingBuilder() {
         const tIns = opts.padY !== undefined ? Math.round(opts.padY * EMU_PER_PX) : 0;
 
         const safeLines = (Array.isArray(lines) ? lines : [String(lines || '')]);
-        const paras = safeLines.map((line) =>
-            `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="en-US" sz="${sz}" b="${b}" dirty="0"><a:solidFill><a:srgbClr val="${textHex}"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${escapeXml(line)}</a:t></a:r></a:p>`
-        ).join('');
+        const paras = safeLines.map((line, lineIdx) => {
+            const lineBold = (opts.bold || (opts.boldFirstLine && lineIdx === 0)) ? '1' : '0';
+            const lineHex = (opts.firstLineHex && lineIdx === 0) ? normalizeExcelHex(opts.firstLineHex) : textHex;
+            return `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="en-US" sz="${sz}" b="${lineBold}" dirty="0"><a:solidFill><a:srgbClr val="${lineHex}"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${escapeXml(line)}</a:t></a:r></a:p>`;
+        }).join('');
 
         return `<xdr:txBody><a:bodyPr wrap="${wrap}" lIns="${lIns}" tIns="${tIns}" rIns="${lIns}" bIns="${tIns}" anchor="${anchor}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paras}</xdr:txBody>`;
     };
@@ -3485,7 +3519,7 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
         });
     };
 
-    const addMultilineSpec = (anchorX, anchorY, text, align) => {
+    const addMultilineSpec = (anchorX, anchorY, text, align, extraOpts = {}) => {
         const clean = (text || '').trim();
         if (!clean) return;
         const lines = clean.split('\n');
@@ -3497,7 +3531,8 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
             fontSizePt: 8.5,
             bold: false,
             align,
-            padX: 2
+            padX: 2,
+            ...extraOpts
         });
     };
 
@@ -3622,9 +3657,9 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
                 : [[jointEdgeX, jY], [kneeX, branchY], [endX, branchY]];
 
             builder.addColoredWire(wirePts, row.wireColor, 1.8);
-            const pt = (row.from && !jointCodes.has(row.from)) ? row.from : '';
+            const pt = (row.from && (!jointCodes.has(row.from) || row.isCrossSection)) ? row.from : '';
             if (pt) addPointCircleShape(endX + 14, branchY - 15, pt);
-            addMultilineSpec(endX - 16, branchY, row.termF, 'right');
+            addMultilineSpec(endX - 16, branchY, row.termF, 'right', row.isCrossSection ? { boldFirstLine: true, firstLineHex: '0369A1' } : {});
         });
 
         // 5. Outgoing Right Branches
@@ -3638,9 +3673,9 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
                 : [[jointEdgeX, jY], [kneeX, branchY], [endX, branchY]];
 
             builder.addColoredWire(wirePts, row.wireColor, 1.8);
-            const pt = (row.to && !jointCodes.has(row.to)) ? row.to : '';
+            const pt = (row.to && (!jointCodes.has(row.to) || row.isCrossSection)) ? row.to : '';
             if (pt) addPointCircleShape(endX - 14, branchY - 15, pt);
-            addMultilineSpec(endX + 16, branchY, row.termR, 'left');
+            addMultilineSpec(endX + 16, branchY, row.termR, 'left', row.isCrossSection ? { boldFirstLine: true, firstLineHex: '0369A1' } : {});
         });
 
         // 6. Center Joint Node (Badge Circle + Vertical Stub + Terminal Box + Spec)
@@ -4199,22 +4234,27 @@ async function exportCanvasPNG() {
     showToast(`EXPORTED ${filename}`);
 }
 
-function syncCommaModeUI() {
-    const mergeBtn = document.getElementById('btnCommaMerge');
-    const splitBtn = document.getElementById('btnCommaSplit');
-    const isMerge = appState.mergeCommaJoints !== false;
-    mergeBtn?.classList.toggle('is-active', isMerge);
-    splitBtn?.classList.toggle('is-active', !isMerge);
+function syncSectionModeUI() {
+    const mode = appState.sectionMode || 'merge';
+    document.getElementById('btnModeMerge')?.classList.toggle('is-active', mode === 'merge');
+    document.getElementById('btnModeSplitComma')?.classList.toggle('is-active', mode === 'split-comma');
+    document.getElementById('btnModeSplitAll')?.classList.toggle('is-active', mode === 'split-all');
 }
 
-function setCommaMergeMode(merge) {
-    const nextVal = Boolean(merge);
-    if (appState.mergeCommaJoints === nextVal) return;
-    appState.mergeCommaJoints = nextVal;
-    syncCommaModeUI();
+function setSectionMode(mode) {
+    const validModes = ['merge', 'split-comma', 'split-all'];
+    const nextMode = validModes.includes(mode) ? mode : 'merge';
+    if (appState.sectionMode === nextMode) return;
+    appState.sectionMode = nextMode;
+    syncSectionModeUI();
     refreshUI();
     fitView();
-    showToast(nextVal ? 'JOINT KOMA (,): DIGABUNG 1 SECTION' : 'JOINT KOMA (,): DIPISAH PER SECTION');
+    const toastLabels = {
+        merge: 'MODE GABUNG: KOMA & JEMBATAN J-J DIGABUNG',
+        'split-comma': 'MODE PISAH (,): JOINT KOMA DIPISAH PER SECTION',
+        'split-all': 'MODE PISAH J-J: SEMUA SECTION TERPISAH (TO/FROM Jx)'
+    };
+    showToast(toastLabels[nextMode]);
 }
 
 // ==========================================
@@ -4233,9 +4273,10 @@ function bindEvents() {
     document.getElementById('btnExportZip')?.addEventListener('click', exportPngZipPerSection);
     document.getElementById('btnExportPng')?.addEventListener('click', exportCanvasPNG);
 
-    document.getElementById('btnCommaMerge')?.addEventListener('click', () => setCommaMergeMode(true));
-    document.getElementById('btnCommaSplit')?.addEventListener('click', () => setCommaMergeMode(false));
-    syncCommaModeUI();
+    document.getElementById('btnModeMerge')?.addEventListener('click', () => setSectionMode('merge'));
+    document.getElementById('btnModeSplitComma')?.addEventListener('click', () => setSectionMode('split-comma'));
+    document.getElementById('btnModeSplitAll')?.addEventListener('click', () => setSectionMode('split-all'));
+    syncSectionModeUI();
 
     document.getElementById('btnAddJointCenter')?.addEventListener('click', () => addJointCenterRow(true));
     document.getElementById('btnAddMidStrip')?.addEventListener('click', () => addMidStripRow(true));

@@ -170,10 +170,11 @@
                         <button type="button" id="btnFindNext" class="btn-vp" title="Next Match (Enter)">↓</button>
                         <button type="button" id="btnFindClear" class="btn-vp" title="Clear Search (Esc)">×</button>
                     </div>
-                    <div class="comma-mode-switch" role="group" aria-label="Mode Joint Koma" title="Atur apakah beberapa J dengan koma (mis. J8,J9) digabung 1 section atau dipisah">
-                        <span class="comma-mode-label">J,J</span>
-                        <button type="button" id="btnCommaMerge" class="comma-mode-btn is-active">Gabung</button>
-                        <button type="button" id="btnCommaSplit" class="comma-mode-btn">Pisah</button>
+                    <div class="comma-mode-switch" role="group" aria-label="Mode Filter Section" title="Atur penggabungan section joint">
+                        <span class="comma-mode-label">Section</span>
+                        <button type="button" id="btnModeMerge" class="comma-mode-btn is-active" title="Gabung joint koma (J8,J9) dan jembatan antar joint (J1-J2)">Gabung</button>
+                        <button type="button" id="btnModeSplitComma" class="comma-mode-btn" title="Pisahkan joint koma (J8,J9), jembatan antar joint tetap digabung">Pisah ,</button>
+                        <button type="button" id="btnModeSplitAll" class="comma-mode-btn" title="Pisahkan semua section termasuk FROM J1 - TO J2 menjadi cabang TO J2 / FROM J1">Pisah J-J</button>
                     </div>
                     <div class="viewport-controls">
                         <button type="button" id="btnZoomOut" class="btn-vp" title="Zoom Out">−</button>
