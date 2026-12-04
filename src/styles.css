@@ -32,6 +32,189 @@
     --mac-shadow-btn: 0 0.5px 1px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.07);
     --mac-shadow-hud: 0 8px 28px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
     --mac-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+    --app-canvas-bg: #ffffff;
+    --app-thead-bg: #f3f4f6;
+    --app-thead-ink: #4b5563;
+    --app-cell-border: #dfe3e8;
+    --app-thead-border: #d1d5db;
+    --app-row-bg: #ffffff;
+    --app-row-hover: #f8fafc;
+    --app-row-center-bg: #fffbeb;
+    --app-row-center-hover: #fef3c7;
+    --app-row-mid-bg: #f0f7ff;
+    --app-row-mid-hover: #e0efff;
+    --app-row-loop-bg: #f5f3ff;
+    --app-row-loop-hover: #ede9fe;
+    --app-group-bg: #eef1f5;
+    --app-group-hover: #e4e8ef;
+    --app-group-border: #cbd2dc;
+    --app-placeholder: #b4bcc7;
+    --app-modal-bg: rgba(255, 255, 255, 0.96);
+    --app-subheader-vp: rgba(250, 250, 252, 0.92);
+    --app-footer-vp: #fafafa;
+    --app-empty-card: rgba(255, 255, 255, 0.9);
+    --app-hud-bg: rgba(255, 255, 255, 0.94);
+    --app-select-bg: rgba(0, 0, 0, 0.045);
+}
+
+html[data-theme="black"] {
+    color-scheme: dark;
+    --mac-bg-window: #0d1117;
+    --mac-bg-chrome: rgba(20, 24, 33, 0.92);
+    --mac-bg-sidebar: #131822;
+    --mac-bg-surface: #181f2c;
+    --mac-bg-subtle: #1f2737;
+    --mac-bg-hover: rgba(255, 255, 255, 0.07);
+    --mac-bg-active: rgba(255, 255, 255, 0.12);
+
+    --mac-ink-primary: #f1f5f9;
+    --mac-ink-secondary: #b4c0d0;
+    --mac-ink-muted: #7c8aa0;
+
+    --mac-border: rgba(255, 255, 255, 0.11);
+    --mac-border-strong: rgba(255, 255, 255, 0.2);
+    --mac-border-subtle: rgba(255, 255, 255, 0.07);
+
+    --mac-accent: #38bdf8;
+    --mac-accent-hover: #0ea5e9;
+    --mac-accent-soft: rgba(56, 189, 248, 0.16);
+    --mac-accent-ring: rgba(56, 189, 248, 0.28);
+
+    --mac-amber-soft: rgba(251, 191, 36, 0.14);
+    --mac-amber-ink: #fbbf24;
+    --mac-destructive: #f87171;
+    --mac-destructive-soft: rgba(248, 113, 113, 0.14);
+
+    --app-canvas-bg: #10141b;
+    --app-thead-bg: #1c2432;
+    --app-thead-ink: #cbd5e1;
+    --app-cell-border: #283244;
+    --app-thead-border: #334155;
+    --app-row-bg: #141a24;
+    --app-row-hover: #1b2330;
+    --app-row-center-bg: rgba(245, 158, 11, 0.11);
+    --app-row-center-hover: rgba(245, 158, 11, 0.17);
+    --app-row-mid-bg: rgba(56, 189, 248, 0.1);
+    --app-row-mid-hover: rgba(56, 189, 248, 0.16);
+    --app-row-loop-bg: rgba(167, 139, 250, 0.11);
+    --app-row-loop-hover: rgba(167, 139, 250, 0.17);
+    --app-group-bg: #1b2230;
+    --app-group-hover: #222b3c;
+    --app-group-border: #2e394d;
+    --app-placeholder: #5b687d;
+    --app-modal-bg: rgba(22, 28, 39, 0.96);
+    --app-subheader-vp: rgba(19, 24, 34, 0.94);
+    --app-footer-vp: #121720;
+    --app-empty-card: rgba(22, 28, 39, 0.9);
+    --app-hud-bg: rgba(22, 28, 39, 0.92);
+    --app-select-bg: rgba(255, 255, 255, 0.065);
+}
+
+html[data-theme="green"] {
+    color-scheme: dark;
+    --mac-bg-window: #0b2c20;
+    --mac-bg-chrome: rgba(12, 50, 36, 0.92);
+    --mac-bg-sidebar: #0e3828;
+    --mac-bg-surface: #124633;
+    --mac-bg-subtle: #16553e;
+    --mac-bg-hover: rgba(236, 253, 245, 0.08);
+    --mac-bg-active: rgba(236, 253, 245, 0.14);
+
+    --mac-ink-primary: #ecfdf5;
+    --mac-ink-secondary: #a7f3d0;
+    --mac-ink-muted: #6ee7b7;
+
+    --mac-border: rgba(167, 243, 208, 0.16);
+    --mac-border-strong: rgba(167, 243, 208, 0.28);
+    --mac-border-subtle: rgba(167, 243, 208, 0.09);
+
+    --mac-accent: #10b981;
+    --mac-accent-hover: #059669;
+    --mac-accent-soft: rgba(16, 185, 129, 0.22);
+    --mac-accent-ring: rgba(52, 211, 153, 0.32);
+
+    --mac-amber-soft: rgba(251, 191, 36, 0.16);
+    --mac-amber-ink: #fcd34d;
+    --mac-destructive: #fca5a5;
+    --mac-destructive-soft: rgba(248, 113, 113, 0.16);
+
+    --app-canvas-bg: #114b36;
+    --app-thead-bg: #0c3325;
+    --app-thead-ink: #d1fae5;
+    --app-cell-border: rgba(167, 243, 208, 0.16);
+    --app-thead-border: rgba(167, 243, 208, 0.26);
+    --app-row-bg: #10402e;
+    --app-row-hover: #14503a;
+    --app-row-center-bg: rgba(251, 191, 36, 0.12);
+    --app-row-center-hover: rgba(251, 191, 36, 0.18);
+    --app-row-mid-bg: rgba(56, 189, 248, 0.12);
+    --app-row-mid-hover: rgba(56, 189, 248, 0.18);
+    --app-row-loop-bg: rgba(196, 181, 253, 0.12);
+    --app-row-loop-hover: rgba(196, 181, 253, 0.18);
+    --app-group-bg: #0d3627;
+    --app-group-hover: #134a36;
+    --app-group-border: rgba(167, 243, 208, 0.22);
+    --app-placeholder: rgba(167, 243, 208, 0.48);
+    --app-modal-bg: rgba(11, 44, 32, 0.96);
+    --app-subheader-vp: rgba(12, 50, 36, 0.94);
+    --app-footer-vp: #0c3123;
+    --app-empty-card: rgba(12, 48, 35, 0.92);
+    --app-hud-bg: rgba(12, 50, 36, 0.92);
+    --app-select-bg: rgba(236, 253, 245, 0.08);
+}
+
+html[data-theme="blueprint"] {
+    color-scheme: dark;
+    --mac-bg-window: #082752;
+    --mac-bg-chrome: rgba(10, 44, 92, 0.92);
+    --mac-bg-sidebar: #0b2f63;
+    --mac-bg-surface: #0e3b7a;
+    --mac-bg-subtle: #134791;
+    --mac-bg-hover: rgba(224, 242, 254, 0.09);
+    --mac-bg-active: rgba(224, 242, 254, 0.15);
+
+    --mac-ink-primary: #f0f9ff;
+    --mac-ink-secondary: #bae6fd;
+    --mac-ink-muted: #7dd3fc;
+
+    --mac-border: rgba(186, 230, 253, 0.18);
+    --mac-border-strong: rgba(186, 230, 253, 0.3);
+    --mac-border-subtle: rgba(186, 230, 253, 0.1);
+
+    --mac-accent: #38bdf8;
+    --mac-accent-hover: #0ea5e9;
+    --mac-accent-soft: rgba(56, 189, 248, 0.22);
+    --mac-accent-ring: rgba(125, 211, 252, 0.35);
+
+    --mac-amber-soft: rgba(251, 191, 36, 0.16);
+    --mac-amber-ink: #fde047;
+    --mac-destructive: #fca5a5;
+    --mac-destructive-soft: rgba(248, 113, 113, 0.18);
+
+    --app-canvas-bg: #0c3c78;
+    --app-thead-bg: #092a59;
+    --app-thead-ink: #e0f2fe;
+    --app-cell-border: rgba(186, 230, 253, 0.18);
+    --app-thead-border: rgba(186, 230, 253, 0.28);
+    --app-row-bg: #0d3670;
+    --app-row-hover: #12448a;
+    --app-row-center-bg: rgba(250, 204, 21, 0.12);
+    --app-row-center-hover: rgba(250, 204, 21, 0.19);
+    --app-row-mid-bg: rgba(56, 189, 248, 0.14);
+    --app-row-mid-hover: rgba(56, 189, 248, 0.22);
+    --app-row-loop-bg: rgba(196, 181, 253, 0.14);
+    --app-row-loop-hover: rgba(196, 181, 253, 0.21);
+    --app-group-bg: #0a2d5e;
+    --app-group-hover: #103e7e;
+    --app-group-border: rgba(186, 230, 253, 0.24);
+    --app-placeholder: rgba(186, 230, 253, 0.45);
+    --app-modal-bg: rgba(9, 39, 82, 0.96);
+    --app-subheader-vp: rgba(10, 44, 92, 0.94);
+    --app-footer-vp: #092854;
+    --app-empty-card: rgba(9, 41, 86, 0.92);
+    --app-hud-bg: rgba(10, 44, 92, 0.92);
+    --app-select-bg: rgba(224, 242, 254, 0.08);
 }
 
 *,
@@ -107,6 +290,13 @@ textarea:focus-visible {
 }
 
 /* Icons */
+.icon-xs {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    stroke-width: 2;
+}
+
 .icon-sm {
     width: 14px;
     height: 14px;
@@ -119,6 +309,11 @@ textarea:focus-visible {
     height: 16px;
     flex-shrink: 0;
     stroke-width: 1.9;
+}
+
+select:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--mac-accent-ring);
 }
 
 /* macOS Unified Top Toolbar */
@@ -168,6 +363,54 @@ textarea:focus-visible {
     white-space: nowrap;
 }
 
+.dwg-name-field {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    background-color: var(--mac-bg-surface);
+    border: 1px solid var(--mac-border);
+    border-radius: var(--mac-radius-sm);
+    padding: 0 8px 0 6px;
+    gap: 6px;
+    min-width: 140px;
+    max-width: 240px;
+    transition: border-color 0.15s var(--mac-ease), box-shadow 0.15s var(--mac-ease);
+}
+
+.dwg-name-field:focus-within {
+    border-color: var(--mac-accent);
+    box-shadow: 0 0 0 3px var(--mac-accent-ring);
+}
+
+.dwg-name-prefix {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--mac-ink-muted);
+    background-color: var(--mac-bg-subtle);
+    padding: 2px 5px;
+    border-radius: 4px;
+    user-select: none;
+    flex-shrink: 0;
+}
+
+.dwg-name-input {
+    width: 100%;
+    min-width: 80px;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--mac-ink-primary);
+}
+
+.dwg-name-input::placeholder {
+    font-weight: 400;
+    color: var(--app-placeholder);
+}
+
 .topbar-actions {
     display: flex;
     align-items: center;
@@ -212,12 +455,12 @@ textarea:focus-visible {
 }
 
 .btn-tool:hover {
-    background-color: #fbfbfd;
+    background-color: var(--mac-bg-subtle);
     border-color: var(--mac-border-strong);
 }
 
 .btn-tool:active {
-    background-color: var(--mac-bg-subtle);
+    background-color: var(--mac-bg-active);
     transform: scale(0.985);
 }
 
@@ -266,6 +509,121 @@ textarea:focus-visible {
 
 .btn-label-md {
     display: none;
+}
+
+/* Header & Toolbar Select Dropdowns + Export Kebab Menu */
+.toolbar-select-group {
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    background-color: var(--mac-bg-surface);
+    border: 1px solid var(--mac-border);
+    border-radius: var(--mac-radius-sm);
+    box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.04);
+}
+
+.select-icon {
+    color: var(--mac-ink-secondary);
+}
+
+.select-control-wrap {
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    background-color: var(--app-select-bg);
+    border: 1px solid var(--mac-border);
+    border-radius: 7px;
+}
+
+.select-control-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mac-ink-muted);
+    white-space: nowrap;
+}
+
+.toolbar-select {
+    appearance: auto;
+    border: none;
+    background: transparent;
+    color: var(--mac-ink-primary);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 2px 2px 0;
+    outline: none;
+}
+
+.toolbar-select option {
+    background-color: var(--mac-bg-surface);
+    color: var(--mac-ink-primary);
+}
+
+.kebab-dropdown {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.kebab-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 224px;
+    padding: 6px;
+    background-color: var(--app-modal-bg);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border: 1px solid var(--mac-border-strong);
+    border-radius: 10px;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 60;
+}
+
+.kebab-item {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--mac-ink-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.kebab-item svg {
+    color: var(--mac-ink-secondary);
+}
+
+.kebab-item:hover {
+    background-color: var(--mac-accent-soft);
+    color: var(--mac-ink-primary);
+}
+
+.kebab-item:hover svg {
+    color: var(--mac-accent);
+}
+
+.kebab-divider {
+    height: 1px;
+    background-color: var(--mac-border);
+    margin: 4px 6px;
 }
 
 /* Main Split Workspace */
@@ -327,7 +685,38 @@ textarea:focus-visible {
     height: auto;
     padding: 6px 14px;
     flex-wrap: wrap;
-    background-color: rgba(250, 250, 252, 0.92);
+    background-color: var(--app-subheader-vp);
+}
+
+.subheader-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.btn-mini-header {
+    height: 26px;
+    padding: 0 8px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--mac-ink-secondary);
+    background-color: var(--mac-bg-surface);
+    border: 1px solid var(--mac-border);
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.btn-mini-header:hover {
+    background-color: var(--mac-bg-subtle);
+    border-color: var(--mac-border-strong);
+    color: var(--mac-ink-primary);
 }
 
 .subheader-title {
@@ -367,7 +756,7 @@ textarea:focus-visible {
 }
 
 .btn-toggle-panel:hover {
-    background-color: #fbfbfd;
+    background-color: var(--mac-bg-subtle);
     border-color: var(--mac-border-strong);
 }
 
@@ -401,7 +790,7 @@ textarea:focus-visible {
 }
 
 .viewport-footer {
-    background-color: #fafafa;
+    background-color: var(--app-footer-vp);
 }
 
 /* Left Table Area */
@@ -423,14 +812,19 @@ textarea:focus-visible {
     table-layout: fixed;
     border-collapse: collapse;
     text-align: left;
+    background-color: var(--app-row-bg);
+}
+
+.col-row-num {
+    width: 5%;
 }
 
 .col-term-f {
-    width: 26%;
+    width: 25%;
 }
 
 .col-from {
-    width: 11%;
+    width: 10%;
 }
 
 .col-switch {
@@ -438,11 +832,11 @@ textarea:focus-visible {
 }
 
 .col-to {
-    width: 11%;
+    width: 10%;
 }
 
 .col-term-r {
-    width: 26%;
+    width: 25%;
 }
 
 .col-color {
@@ -450,37 +844,44 @@ textarea:focus-visible {
 }
 
 .col-del {
-    width: 7%;
+    width: 6%;
 }
 
 .cct-table thead {
-    background-color: rgba(248, 248, 250, 0.94);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    color: var(--mac-ink-muted);
+    background-color: var(--app-thead-bg);
+    color: var(--app-thead-ink);
     position: sticky;
     top: 0;
-    z-index: 10;
+    z-index: 12;
     font-size: 11px;
     letter-spacing: 0.01em;
 }
 
 .cct-table th {
-    height: 32px;
-    padding: 0 8px;
-    border-right: 1px solid var(--mac-border-subtle);
-    border-bottom: 1px solid var(--mac-border);
+    height: 28px;
+    padding: 0 6px;
+    border-right: 1px solid var(--app-thead-border);
+    border-bottom: 1px solid var(--app-thead-border);
     font-weight: 600;
     vertical-align: middle;
+    user-select: none;
+    background-color: var(--app-thead-bg);
 }
 
 .cct-table th:last-child {
     border-right: none;
 }
 
+.th-row-num {
+    text-align: center;
+    padding: 0 2px !important;
+    color: var(--mac-ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+
 .th-terminal {
     text-align: left;
-    padding-left: 12px !important;
+    padding-left: 8px !important;
 }
 
 .th-center {
@@ -488,46 +889,77 @@ textarea:focus-visible {
 }
 
 .cct-table tbody tr {
-    transition: background-color 0.14s var(--mac-ease);
+    background-color: var(--app-row-bg);
+    transition: background-color 0.1s ease;
 }
 
 .cct-table tbody tr:hover {
-    background-color: rgba(0, 0, 0, 0.02);
+    background-color: var(--app-row-hover);
 }
 
 .cct-table tbody tr.row-center {
-    background-color: var(--mac-amber-soft);
+    background-color: var(--app-row-center-bg);
 }
 
 .cct-table tbody tr.row-center:hover {
-    background-color: rgba(255, 159, 10, 0.12);
+    background-color: var(--app-row-center-hover);
 }
 
 .cct-table tbody tr.row-midstrip {
-    background-color: rgba(0, 122, 255, 0.045);
+    background-color: var(--app-row-mid-bg);
 }
 
 .cct-table tbody tr.row-midstrip:hover {
-    background-color: rgba(0, 122, 255, 0.08);
+    background-color: var(--app-row-mid-hover);
 }
 
 .cct-table tbody tr.row-loop {
-    background-color: rgba(124, 58, 237, 0.055);
+    background-color: var(--app-row-loop-bg);
 }
 
 .cct-table tbody tr.row-loop:hover {
-    background-color: rgba(124, 58, 237, 0.1);
+    background-color: var(--app-row-loop-hover);
 }
 
 .cct-table td {
-    padding: 6px;
-    border-right: 1px solid var(--mac-border-subtle);
-    border-bottom: 1px solid var(--mac-border-subtle);
+    padding: 0;
+    border-right: 1px solid var(--app-cell-border);
+    border-bottom: 1px solid var(--app-cell-border);
     vertical-align: middle;
+    height: 28px;
+    position: relative;
 }
 
 .cct-table td:last-child {
     border-right: none;
+}
+
+.cct-table tbody tr:not(.group-header-row) td:focus-within {
+    background-color: var(--app-row-bg);
+    box-shadow: inset 0 0 0 2px var(--mac-accent);
+    z-index: 3;
+}
+
+.cct-table tbody tr:not(.group-header-row) td.td-action-cell:focus-within {
+    box-shadow: inset 0 0 0 1.5px var(--mac-accent);
+}
+
+.td-row-num {
+    text-align: center;
+    background-color: var(--app-thead-bg);
+    color: var(--mac-ink-muted);
+    font-size: 10.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    border-right: 1px solid var(--app-thead-border) !important;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.cct-table tbody tr:hover .td-row-num {
+    background-color: var(--mac-bg-subtle);
+    color: var(--mac-ink-primary);
 }
 
 .cct-table tbody tr.is-search-match {
@@ -539,22 +971,22 @@ textarea:focus-visible {
     box-shadow: inset 0 0 0 1.5px #d97706;
 }
 
-/* Canvas Click Selection & Pointing Highlights */
+/* Canvas & Table Bidirectional Selection Highlights */
 @keyframes rowPointPulse {
     0% {
-        background-color: rgba(0, 122, 255, 0.24);
+        background-color: rgba(0, 122, 255, 0.22);
     }
     100% {
-        background-color: rgba(0, 122, 255, 0.11);
+        background-color: rgba(0, 122, 255, 0.09);
     }
 }
 
 @keyframes groupPointPulse {
     0% {
-        background-color: rgba(0, 122, 255, 0.28);
+        background-color: rgba(0, 122, 255, 0.26);
     }
     100% {
-        background-color: rgba(0, 122, 255, 0.14);
+        background-color: rgba(0, 122, 255, 0.13);
     }
 }
 
@@ -573,33 +1005,102 @@ textarea:focus-visible {
     animation: rowStreamIn 0.18s var(--mac-ease) both;
 }
 
+@keyframes swapIconSpin {
+    0% {
+        transform: rotate(0deg) scale(1);
+    }
+    45% {
+        transform: rotate(195deg) scale(1.18);
+        color: var(--mac-accent);
+    }
+    100% {
+        transform: rotate(180deg) scale(1);
+    }
+}
+
+@keyframes swapSlideFromRight {
+    0% {
+        opacity: 0.45;
+        transform: translateX(28px);
+        background-color: var(--mac-accent-soft);
+    }
+    100% {
+        opacity: 1;
+        transform: translateX(0);
+        background-color: transparent;
+    }
+}
+
+@keyframes swapSlideFromLeft {
+    0% {
+        opacity: 0.45;
+        transform: translateX(-28px);
+        background-color: var(--mac-accent-soft);
+    }
+    100% {
+        opacity: 1;
+        transform: translateX(0);
+        background-color: transparent;
+    }
+}
+
+.cct-table tbody tr.is-row-swapped .btn-switch svg {
+    animation: swapIconSpin 0.42s var(--mac-ease);
+}
+
+.cct-table tbody tr.is-row-swapped .term-f-input,
+.cct-table tbody tr.is-row-swapped .from-input {
+    animation: swapSlideFromRight 0.38s var(--mac-ease);
+}
+
+.cct-table tbody tr.is-row-swapped .to-input,
+.cct-table tbody tr.is-row-swapped .term-r-input {
+    animation: swapSlideFromLeft 0.38s var(--mac-ease);
+}
+
 .cct-table tbody tr.is-canvas-selected {
-    background-color: var(--mac-accent-soft);
-    outline: 1.5px solid var(--mac-accent);
-    outline-offset: -1.5px;
+    background-color: rgba(0, 122, 255, 0.09);
+}
+
+.cct-table tbody tr.is-canvas-selected:hover {
+    background-color: rgba(0, 122, 255, 0.12);
+}
+
+.cct-table tbody tr.is-canvas-selected td {
+    border-bottom-color: rgba(0, 122, 255, 0.35);
+}
+
+.cct-table tbody tr.is-canvas-selected .td-row-num {
+    background-color: var(--mac-accent);
+    color: #ffffff;
+    font-weight: 700;
+    border-right-color: var(--mac-accent) !important;
 }
 
 .cct-table tbody tr.is-canvas-selected.is-pointer-pulse {
     animation: rowPointPulse 0.55s var(--mac-ease);
 }
 
-/* Section J Group Header Row (macOS Outline Disclosure Style) */
+/* Section J Group Header Row (Excel Sheet Band Style) */
 .cct-table tbody tr.group-header-row {
-    background-color: var(--mac-bg-sidebar);
+    background-color: var(--app-group-bg);
+    cursor: pointer;
 }
 
 .cct-table tbody tr.group-header-row:hover {
-    background-color: #ededf0;
+    background-color: var(--app-group-hover);
 }
 
 .cct-table tbody tr.group-header-row.is-section-pointed {
-    background-color: rgba(0, 122, 255, 0.075);
+    background-color: var(--mac-accent-soft);
 }
 
 .cct-table tbody tr.group-header-row.is-canvas-selected {
-    background-color: rgba(0, 122, 255, 0.14);
-    outline: 1.5px solid var(--mac-accent);
-    outline-offset: -1.5px;
+    background-color: var(--mac-accent-soft);
+}
+
+.cct-table tbody tr.group-header-row.is-canvas-selected td {
+    box-shadow: inset 3px 0 0 var(--mac-accent);
 }
 
 .cct-table tbody tr.group-header-row.is-canvas-selected.is-pointer-pulse {
@@ -612,9 +1113,10 @@ textarea:focus-visible {
 }
 
 .cct-table tbody tr.group-header-row td {
-    padding: 6px 10px;
-    border-top: 1px solid var(--mac-border);
-    border-bottom: 1px solid var(--mac-border);
+    padding: 5px 10px;
+    height: auto;
+    border-top: 1px solid var(--app-group-border);
+    border-bottom: 1px solid var(--app-group-border);
     border-right: none;
 }
 
@@ -638,7 +1140,7 @@ textarea:focus-visible {
     gap: 6px;
     padding: 2px 4px;
     border: none;
-    border-radius: 5px;
+    border-radius: 4px;
     background: transparent;
     color: var(--mac-ink-primary);
     font-family: inherit;
@@ -649,7 +1151,7 @@ textarea:focus-visible {
 }
 
 .btn-group-toggle:hover {
-    background-color: var(--mac-bg-hover);
+    background-color: rgba(0, 0, 0, 0.06);
 }
 
 .group-badge {
@@ -688,16 +1190,13 @@ textarea:focus-visible {
     font-family: inherit;
     font-size: 10.5px;
     font-weight: 500;
-    border: 1px solid var(--mac-border);
-    border-radius: 5px;
+    border: 1px solid var(--app-group-border);
+    border-radius: 4px;
     background-color: var(--mac-bg-surface);
     color: var(--mac-ink-secondary);
-    box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.04);
     cursor: pointer;
     white-space: nowrap;
-    transition: background-color 0.14s var(--mac-ease),
-        border-color 0.14s var(--mac-ease),
-        color 0.14s var(--mac-ease);
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .btn-group-mini:hover {
@@ -708,14 +1207,16 @@ textarea:focus-visible {
 
 .td-center {
     text-align: center;
-    padding: 6px 4px;
+    padding: 0;
 }
 
 .terminal-cell-inner {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     width: 100%;
+    min-height: 28px;
+    padding-right: 4px;
 }
 
 .terminal-input,
@@ -724,28 +1225,26 @@ textarea:focus-visible {
 .to-input,
 .color-input {
     width: 100%;
-    min-height: 30px;
-    padding: 5px 8px;
+    min-height: 28px;
+    padding: 5px 7px;
     font-size: 11.5px;
-    line-height: 17px;
+    line-height: 16px;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     font-variant-numeric: tabular-nums;
-    background-color: #fafafc;
-    border: 1px solid var(--mac-border);
-    border-radius: var(--mac-radius-sm);
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
     color: var(--mac-ink-primary);
     outline: none;
-    transition: border-color 0.14s var(--mac-ease),
-        background-color 0.14s var(--mac-ease),
-        box-shadow 0.14s var(--mac-ease);
 }
 
-.terminal-input:hover,
-.term-r-input:hover,
-.from-input:hover,
-.to-input:hover,
-.color-input:hover {
-    border-color: var(--mac-border-strong);
+.terminal-input::placeholder,
+.term-r-input::placeholder,
+.from-input::placeholder,
+.to-input::placeholder,
+.color-input::placeholder {
+    color: var(--app-placeholder);
 }
 
 .terminal-input,
@@ -759,7 +1258,9 @@ textarea:focus-visible {
 
 .from-input,
 .to-input {
-    height: 30px;
+    height: 100%;
+    min-height: 28px;
+    padding: 4px 4px;
     font-weight: 600;
     text-align: center;
     text-transform: uppercase;
@@ -768,24 +1269,27 @@ textarea:focus-visible {
 .color-cell-inner {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     width: 100%;
+    min-height: 28px;
+    padding-left: 6px;
 }
 
 .color-swatch {
-    width: 13px;
-    height: 20px;
+    width: 11px;
+    height: 16px;
     flex-shrink: 0;
-    border-radius: 4px;
-    border: 1px solid rgba(0, 0, 0, 0.18);
+    border-radius: 2px;
+    border: 1px solid rgba(0, 0, 0, 0.22);
     background-color: #1d1d1f;
 }
 
 .color-input {
     flex: 1;
     min-width: 0;
-    height: 30px;
-    padding: 4px 5px;
+    height: 100%;
+    min-height: 28px;
+    padding: 4px 4px;
     font-weight: 600;
     text-align: center;
 }
@@ -795,9 +1299,9 @@ textarea:focus-visible {
 .from-input:focus,
 .to-input:focus,
 .color-input:focus {
-    background-color: var(--mac-bg-surface);
-    border-color: var(--mac-accent);
-    box-shadow: 0 0 0 3px var(--mac-accent-ring);
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
 }
 
 .row-tag {
@@ -805,9 +1309,10 @@ textarea:focus-visible {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     font-size: 9px;
     font-weight: 700;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.03em;
     text-transform: uppercase;
     line-height: 1.2;
+    padding: 0 2px;
 }
 
 .row-tag-joint {
@@ -823,34 +1328,35 @@ textarea:focus-visible {
 }
 
 .btn-row-icon {
-    width: 26px;
-    height: 26px;
+    width: 100%;
+    height: 100%;
+    min-height: 28px;
     padding: 0;
-    border: 1px solid transparent;
+    border: none;
     background: transparent;
-    color: var(--mac-ink-muted);
+    color: #9ca3af;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--mac-radius-sm);
-    transition: background-color 0.14s var(--mac-ease), color 0.14s var(--mac-ease);
+    border-radius: 0;
+    transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .btn-switch:hover {
     color: var(--mac-accent);
-    background-color: var(--mac-accent-soft);
+    background-color: rgba(0, 122, 255, 0.1);
 }
 
 .btn-delete:hover {
     color: var(--mac-destructive);
-    background-color: var(--mac-destructive-soft);
+    background-color: rgba(255, 59, 48, 0.1);
 }
 
 /* Table Action Buttons */
 .table-actions {
     padding: 12px;
-    background-color: #fafafa;
+    background-color: var(--mac-bg-sidebar);
     border-bottom: 1px solid var(--mac-border-subtle);
     display: flex;
     gap: 8px;
@@ -860,12 +1366,12 @@ textarea:focus-visible {
     height: 32px;
     padding: 0 12px;
     background-color: var(--mac-ink-primary);
-    color: #ffffff;
-    border: 1px solid rgba(0, 0, 0, 0.08);
+    color: var(--app-row-bg);
+    border: 1px solid var(--mac-border);
     border-radius: 7px;
     font-family: inherit;
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -874,11 +1380,11 @@ textarea:focus-visible {
     flex-shrink: 0;
     white-space: nowrap;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-    transition: background-color 0.15s var(--mac-ease), transform 0.1s var(--mac-ease);
+    transition: opacity 0.15s var(--mac-ease), transform 0.1s var(--mac-ease);
 }
 
 .btn-action-primary:hover {
-    background-color: #323236;
+    opacity: 0.88;
 }
 
 .btn-action-primary:active {
@@ -889,12 +1395,12 @@ textarea:focus-visible {
     height: 32px;
     padding: 0 12px;
     background-color: var(--mac-accent-soft);
-    color: var(--mac-accent-hover);
-    border: 1px solid rgba(0, 122, 255, 0.18);
+    color: var(--mac-accent);
+    border: 1px solid var(--mac-border);
     border-radius: 7px;
     font-family: inherit;
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -906,7 +1412,7 @@ textarea:focus-visible {
 }
 
 .btn-action-mid:hover {
-    background-color: rgba(0, 122, 255, 0.17);
+    background-color: var(--mac-accent-ring);
 }
 
 .btn-action-mid:active {
@@ -936,7 +1442,7 @@ textarea:focus-visible {
 
 .btn-action-dashed:hover {
     border-color: var(--mac-border-strong);
-    background-color: #fbfbfd;
+    background-color: var(--mac-bg-subtle);
 }
 
 /* Right CAD Viewport Controls */
@@ -1108,18 +1614,22 @@ textarea:focus-visible {
     margin: 0 3px;
 }
 
-.vp-grid-toggle {
+.vp-grid-toggle-chip {
+    height: 28px;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 0 6px;
+    padding: 0 9px;
+    background-color: var(--app-select-bg);
+    border: 1px solid var(--mac-border);
+    border-radius: 7px;
     font-size: 11.5px;
     font-weight: 500;
     color: var(--mac-ink-secondary);
     cursor: pointer;
 }
 
-.vp-grid-toggle input {
+.vp-grid-toggle-chip input {
     accent-color: var(--mac-accent);
     width: 13px;
     height: 13px;
@@ -1130,7 +1640,7 @@ textarea:focus-visible {
 .canvas-wrapper {
     flex: 1;
     position: relative;
-    background-color: #ffffff;
+    background-color: var(--app-canvas-bg);
     overflow: hidden;
     cursor: grab;
 }
@@ -1149,6 +1659,35 @@ textarea:focus-visible {
     display: block;
 }
 
+/* Floating Bottom-Right Zoom Bar with Slider */
+.floating-zoom-bar {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    z-index: 25;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    background-color: var(--app-hud-bg);
+    backdrop-filter: saturate(180%) blur(18px);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
+    color: var(--mac-ink-primary);
+    border: 1px solid var(--mac-border-strong);
+    border-radius: 10px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
+    font-size: 12px;
+}
+
+.zoom-slider {
+    width: 98px;
+    height: 4px;
+    margin: 0 2px;
+    accent-color: var(--mac-accent);
+    cursor: pointer;
+}
+
 /* Empty State Card */
 .empty-hint {
     pointer-events: none;
@@ -1157,29 +1696,32 @@ textarea:focus-visible {
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 20px;
 }
 
 .empty-hint-box {
-    border: 1px solid var(--mac-border);
+    pointer-events: auto;
+    max-width: 450px;
+    border: 1px solid var(--mac-border-strong);
     border-radius: var(--mac-radius-lg);
-    background-color: rgba(255, 255, 255, 0.88);
+    background-color: var(--app-empty-card);
     backdrop-filter: saturate(180%) blur(18px);
     -webkit-backdrop-filter: saturate(180%) blur(18px);
     box-shadow: var(--mac-shadow-hud);
-    padding: 18px 26px;
+    padding: 22px 26px;
     text-align: center;
 }
 
 .empty-hint-title {
     margin: 0;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--mac-ink-primary);
 }
 
 .empty-hint-desc {
-    margin: 6px 0 0;
+    margin: 7px 0 0;
     font-size: 12px;
     color: var(--mac-ink-secondary);
 }
@@ -1187,6 +1729,15 @@ textarea:focus-visible {
 .empty-hint-desc strong {
     color: var(--mac-ink-primary);
     font-weight: 600;
+}
+
+.empty-hint-actions {
+    margin-top: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 /* Floating macOS HUD Toast Notification */
@@ -1232,13 +1783,13 @@ textarea:focus-visible {
 
 .mac-modal {
     width: 100%;
-    max-width: 390px;
-    background: rgba(255, 255, 255, 0.96);
+    max-width: 410px;
+    background: var(--app-modal-bg);
     backdrop-filter: saturate(180%) blur(24px);
     -webkit-backdrop-filter: saturate(180%) blur(24px);
     border: 1px solid var(--mac-border-strong);
     border-radius: 14px;
-    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.24), 0 1px 4px rgba(0, 0, 0, 0.1);
     padding: 18px 20px 16px;
     display: flex;
     flex-direction: column;
@@ -1324,12 +1875,121 @@ textarea:focus-visible {
     flex-shrink: 0;
 }
 
+.mac-filename-field.is-invalid {
+    border-color: var(--mac-destructive);
+    box-shadow: 0 0 0 3px var(--mac-destructive-soft);
+}
+
+.mac-modal-error {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--mac-destructive);
+}
+
 .mac-modal-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
     margin-top: 2px;
+}
+
+.btn-danger-solid {
+    height: 30px;
+    padding: 0 13px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    background-color: #dc2626;
+    color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    border-radius: var(--mac-radius-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background-color 0.15s var(--mac-ease), transform 0.1s var(--mac-ease);
+}
+
+.btn-danger-solid:hover {
+    background-color: #b91c1c;
+}
+
+.btn-danger-solid:active {
+    transform: scale(0.985);
+}
+
+.clear-save-callout {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background-color: var(--mac-amber-soft);
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    color: var(--mac-amber-ink);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.clear-save-callout svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+/* Blurred Screen Import Parsing Progress Modal */
+.import-loading-backdrop {
+    background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    z-index: 95;
+}
+
+.import-progress-modal {
+    max-width: 420px;
+}
+
+.import-progress-track-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.import-progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--mac-ink-secondary);
+}
+
+.import-progress-pages {
+    font-weight: 600;
+    color: var(--mac-ink-primary);
+}
+
+.import-progress-pct {
+    font-weight: 700;
+    color: var(--mac-accent);
+}
+
+.import-progress-track {
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    background-color: var(--mac-bg-subtle);
+    border: 1px solid var(--mac-border);
+    overflow: hidden;
+}
+
+.import-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--mac-accent), var(--mac-accent-hover));
+    transition: width 0.16s ease-out;
 }
 
 /* Reduced Motion Respect */

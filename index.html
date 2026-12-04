@@ -20,13 +20,17 @@
     <script type="module" src="/src/app.js"></script>
 </head>
 <body>
-    <!-- macOS Unified Top Toolbar -->
+    <!-- Unified Top Toolbar -->
     <header class="topbar">
         <div class="topbar-brand">
             <div class="brand-badge" aria-hidden="true">
                 <i data-lucide="cpu" class="icon-md"></i>
             </div>
             <h1 class="brand-title">Joint Drawing Maker</h1>
+            <div class="dwg-name-field" title="Nama DWG (wajib diisi sebelum save; otomatis terisi nama file saat import Excel/CSV)">
+                <span class="dwg-name-prefix">DWG</span>
+                <input type="text" id="dwgNameInput" class="dwg-name-input" placeholder="Nama DWG..." autocomplete="off" spellcheck="false" aria-label="Nama Drawing">
+            </div>
         </div>
 
         <div class="topbar-actions">
@@ -43,32 +47,50 @@
             </div>
             <span class="topbar-divider" aria-hidden="true"></span>
             <div class="toolbar-group">
-                <button type="button" id="btnLoadSample" class="btn-tool">
+                <button type="button" id="btnLoadSample" class="btn-tool" title="Muat Sample PPCS CSV">
                     Sample
                 </button>
-                <button type="button" id="btnClearAll" class="btn-tool btn-destructive">
+                <button type="button" id="btnClearAll" class="btn-tool btn-destructive" title="Bersihkan Canvas">
                     Clear
                 </button>
             </div>
             <span class="topbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group">
-                <button type="button" id="btnExportXlsx" class="btn-tool" title="Export Excel per Section Joint (1 Sheet = 1 Section)">
-                    <i data-lucide="sheet" class="icon-sm"></i>
-                    <span>XLSX</span>
-                </button>
-                <button type="button" id="btnExportPdf" class="btn-tool" title="Export PDF per Page per 1 Section Joint">
-                    <i data-lucide="file-text" class="icon-sm"></i>
-                    <span>PDF</span>
-                </button>
-                <button type="button" id="btnExportZip" class="btn-tool" title="Export PNG per Section Joint dalam ZIP">
-                    <i data-lucide="folder-archive" class="icon-sm"></i>
-                    <span>PNG Zip</span>
-                </button>
+            <div class="toolbar-select-group" title="Tema Aplikasi & Background Canvas">
+                <i data-lucide="palette" class="icon-sm select-icon" aria-hidden="true"></i>
+                <select id="themeSelect" class="toolbar-select" aria-label="Pilih Tema & Background Canvas">
+                    <option value="white">BG: White</option>
+                    <option value="black">BG: Black CAD</option>
+                    <option value="green">BG: Cutting Mat</option>
+                    <option value="blueprint">BG: Blueprint</option>
+                </select>
             </div>
-            <button type="button" id="btnExportPng" class="btn-export" title="Export Full Canvas PNG">
-                <i data-lucide="download" class="icon-sm"></i>
-                <span>Export PNG</span>
-            </button>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <div id="exportMenuWrapper" class="kebab-dropdown">
+                <button type="button" id="btnExportKebab" class="btn-export" aria-haspopup="true" aria-expanded="false" title="Menu Export Drawing">
+                    <i data-lucide="more-vertical" class="icon-sm"></i>
+                    <span>Export</span>
+                    <i data-lucide="chevron-down" class="icon-xs"></i>
+                </button>
+                <div id="exportDropdownMenu" class="kebab-menu hidden" role="menu" aria-labelledby="btnExportKebab">
+                    <button type="button" id="btnExportXlsx" class="kebab-item" role="menuitem">
+                        <i data-lucide="sheet" class="icon-sm"></i>
+                        <span>Export XLSX (Per Section)</span>
+                    </button>
+                    <button type="button" id="btnExportPdf" class="kebab-item" role="menuitem">
+                        <i data-lucide="file-text" class="icon-sm"></i>
+                        <span>Export PDF (Per Section)</span>
+                    </button>
+                    <button type="button" id="btnExportZip" class="kebab-item" role="menuitem">
+                        <i data-lucide="folder-archive" class="icon-sm"></i>
+                        <span>Export PNG ZIP (Per Section)</span>
+                    </button>
+                    <div class="kebab-divider" role="separator"></div>
+                    <button type="button" id="btnExportPng" class="kebab-item" role="menuitem">
+                        <i data-lucide="download" class="icon-sm"></i>
+                        <span>Export Canvas PNG</span>
+                    </button>
+                </div>
+            </div>
         </div>
     </header>
 
@@ -80,15 +102,23 @@
                 <div class="subheader-title">
                     <span>Circuit &amp; Joint Table</span>
                 </div>
-                <span class="subheader-meta font-mono-tech">
-                    Center: <strong>From = To = Jx</strong>
-                </span>
+                <div class="subheader-controls">
+                    <button type="button" id="btnExpandAll" class="btn-mini-header" title="Buka semua grup section">
+                        <i data-lucide="chevrons-down" class="icon-xs"></i>
+                        <span>Expand All</span>
+                    </button>
+                    <button type="button" id="btnCollapseAll" class="btn-mini-header" title="Lipat semua grup section">
+                        <i data-lucide="chevrons-up" class="icon-xs"></i>
+                        <span>Collapse All</span>
+                    </button>
+                </div>
             </div>
 
             <div class="table-section-wrapper">
                 <div class="table-scroll-area">
                     <table class="cct-table">
                         <colgroup>
+                            <col class="col-row-num">
                             <col class="col-term-f">
                             <col class="col-from">
                             <col class="col-switch">
@@ -99,6 +129,7 @@
                         </colgroup>
                         <thead>
                             <tr>
+                                <th class="th-row-num" title="Baris">#</th>
                                 <th class="th-terminal">Term-F</th>
                                 <th class="th-center">From</th>
                                 <th class="th-center" title="Switch From / To">⇄</th>
@@ -145,8 +176,8 @@
                 </div>
 
                 <div class="panel-footer">
-                    <span>F: From side · R: To side</span>
-                    <span class="font-mono-tech">Shift+Enter for multi-line</span>
+                    <span>Ctrl+V paste Excel PPCS</span>
+                    <span class="font-mono-tech">Center: From = To = Jx · Shift+Enter multi-line</span>
                 </div>
             </div>
         </aside>
@@ -164,56 +195,75 @@
                 <div class="viewport-controls-group">
                     <div class="canvas-find-bar">
                         <i data-lucide="search" class="icon-sm find-icon"></i>
-                        <input type="text" id="canvasFindInput" class="canvas-find-input" placeholder="Find CCT or terminal..." autocomplete="off">
+                        <input type="text" id="canvasFindInput" class="canvas-find-input" placeholder="Find CCT (Ctrl+F)..." autocomplete="off">
                         <span id="canvasFindCount" class="canvas-find-count font-mono-tech">0/0</span>
                         <button type="button" id="btnFindPrev" class="btn-vp" title="Previous Match (Shift+Enter)">↑</button>
                         <button type="button" id="btnFindNext" class="btn-vp" title="Next Match (Enter)">↓</button>
                         <button type="button" id="btnFindClear" class="btn-vp" title="Clear Search (Esc)">×</button>
                     </div>
-                    <div class="comma-mode-switch" role="group" aria-label="Mode Filter Section" title="Atur penggabungan section joint">
-                        <span class="comma-mode-label">Section</span>
-                        <button type="button" id="btnModeMerge" class="comma-mode-btn is-active" title="Gabung joint koma (J8,J9) dan jembatan antar joint (J1-J2)">Gabung</button>
-                        <button type="button" id="btnModeSplitComma" class="comma-mode-btn" title="Pisahkan joint koma (J8,J9), jembatan antar joint tetap digabung">Pisah ,</button>
-                        <button type="button" id="btnModeSplitAll" class="comma-mode-btn" title="Pisahkan semua section termasuk FROM J1 - TO J2 menjadi cabang TO J2 / FROM J1">Pisah J-J</button>
+                    <div class="select-control-wrap" title="Mode Penggabungan Section Joint">
+                        <label for="sectionModeSelect" class="select-control-label">Section</label>
+                        <select id="sectionModeSelect" class="toolbar-select">
+                            <option value="merge">Gabung</option>
+                            <option value="split-all">Pisah J-J</option>
+                        </select>
                     </div>
-                    <div class="comma-mode-switch" id="bridgeAlignSwitch" role="group" aria-label="Posisi Jembatan J-J" title="Atur posisi wire jembatan antar Joint (From J - To J) agar tidak tumpang tindih">
-                        <span class="comma-mode-label">Bridge</span>
-                        <button type="button" id="btnBridgeTop" class="comma-mode-btn is-active" title="Bridge di paling atas (J1 kiri bawah ke J2 kanan atas)">Atas</button>
-                        <button type="button" id="btnBridgeMid" class="comma-mode-btn" title="Bridge di tengah sejajar horizontal">Tengah</button>
-                        <button type="button" id="btnBridgeBot" class="comma-mode-btn" title="Bridge di paling bawah (J1 kiri atas ke J2 kanan bawah)">Bawah</button>
+                    <div class="select-control-wrap" id="bridgeAlignControl" title="Posisi Jembatan Antar Joint (From J - To J)">
+                        <label for="bridgeAlignSelect" class="select-control-label">Bridge</label>
+                        <select id="bridgeAlignSelect" class="toolbar-select">
+                            <option value="top">Atas</option>
+                            <option value="middle">Tengah</option>
+                            <option value="bottom">Bawah</option>
+                        </select>
                     </div>
-                    <div class="viewport-controls">
-                        <button type="button" id="btnZoomOut" class="btn-vp" title="Zoom Out">−</button>
-                        <span id="zoomLevelLabel" class="zoom-label font-mono-tech">100%</span>
-                        <button type="button" id="btnZoomIn" class="btn-vp" title="Zoom In">+</button>
-                        <span class="vp-divider" aria-hidden="true"></span>
-                        <button type="button" id="btnResetView" class="btn-vp btn-vp-text" title="Reset View">Fit</button>
-                        <span class="vp-divider" aria-hidden="true"></span>
-                        <label class="vp-grid-toggle">
-                            <input type="checkbox" id="toggleGridCheckbox" checked>
-                            <span>Grid</span>
-                        </label>
-                    </div>
+                    <label class="vp-grid-toggle-chip" title="Tampilkan / Sembunyikan Grid Canvas">
+                        <input type="checkbox" id="toggleGridCheckbox" checked>
+                        <span>Grid</span>
+                    </label>
                 </div>
             </div>
 
             <div id="canvasWrapper" class="canvas-wrapper">
                 <canvas id="drawingCanvas" class="drawing-canvas"></canvas>
 
-                <!-- Empty Canvas Hint -->
+                <!-- Empty Canvas Start Card -->
                 <div id="emptyCanvasHint" class="empty-hint">
                     <div class="empty-hint-box">
-                        <p class="empty-hint-title">Canvas Ready</p>
+                        <p class="empty-hint-title">Mulai Joint Drawing</p>
                         <p class="empty-hint-desc">
-                            Isi <strong>Terminal = B1</strong>, <strong>From = J1</strong>, <strong>To = J1</strong> di tabel kiri atau impor template
+                            Pilih template Excel, import file PPCS/CSV, atau muat sample drawing untuk memulai. Anda juga bisa langsung <strong>Ctrl+V</strong> di tabel.
                         </p>
+                        <div class="empty-hint-actions">
+                            <button type="button" id="btnEmptyTemplate" class="btn-tool">
+                                <i data-lucide="file-spreadsheet" class="icon-sm"></i>
+                                <span>Template</span>
+                            </button>
+                            <button type="button" id="btnEmptyImport" class="btn-export">
+                                <i data-lucide="upload" class="icon-sm"></i>
+                                <span>Import Excel / CSV</span>
+                            </button>
+                            <button type="button" id="btnEmptySample" class="btn-tool">
+                                <i data-lucide="sparkles" class="icon-sm"></i>
+                                <span>Load Sample</span>
+                            </button>
+                        </div>
                     </div>
+                </div>
+
+                <!-- Floating Bottom-Right Zoom Bar with Slider -->
+                <div id="floatingZoomBar" class="floating-zoom-bar" role="region" aria-label="Kontrol Zoom Canvas">
+                    <button type="button" id="btnZoomOut" class="btn-vp" title="Zoom Out">−</button>
+                    <input type="range" id="zoomSlider" class="zoom-slider" min="10" max="250" step="1" value="100" aria-label="Zoom Level Slider">
+                    <button type="button" id="btnZoomIn" class="btn-vp" title="Zoom In">+</button>
+                    <span id="zoomLevelLabel" class="zoom-label font-mono-tech">100%</span>
+                    <span class="vp-divider" aria-hidden="true"></span>
+                    <button type="button" id="btnResetView" class="btn-vp btn-vp-text" title="Sesuaikan ke Layar">Fit</button>
                 </div>
             </div>
 
             <div class="panel-footer viewport-footer">
                 <span>Multi-joint sections auto-framed</span>
-                <span>Mid-strip straight point-to-point</span>
+                <span>Auto-saved locally</span>
             </div>
         </section>
     </main>
@@ -226,15 +276,57 @@
                 <p id="exportModalSubtitle" class="mac-modal-subtitle">Tentukan nama file sebelum mengunduh</p>
             </div>
             <div class="mac-modal-body">
-                <label for="exportFilenameInput" class="mac-modal-label">Nama File</label>
-                <div class="mac-filename-field">
-                    <input type="text" id="exportFilenameInput" class="mac-modal-input" autocomplete="off" spellcheck="false" placeholder="Nama file...">
+                <label for="exportFilenameInput" class="mac-modal-label">Nama DWG / File (Wajib diisi)</label>
+                <div class="mac-filename-field" id="exportFilenameField">
+                    <input type="text" id="exportFilenameInput" class="mac-modal-input" autocomplete="off" spellcheck="false" placeholder="Wajib isi nama DWG...">
                     <span id="exportFilenameExt" class="mac-filename-ext">.pdf</span>
                 </div>
+                <p id="exportFilenameError" class="mac-modal-error hidden">Nama DWG wajib diisi sebelum menyimpan.</p>
             </div>
             <div class="mac-modal-actions">
                 <button type="button" id="btnCancelExportModal" class="btn-tool">Batal</button>
                 <button type="button" id="btnConfirmExportModal" class="btn-export">Unduh</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Clear Canvas Confirmation Modal -->
+    <div id="clearConfirmBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clearConfirmTitle">
+        <div class="mac-modal">
+            <div class="mac-modal-header">
+                <h2 id="clearConfirmTitle" class="mac-modal-title">Bersihkan Seluruh Canvas?</h2>
+                <p class="mac-modal-subtitle">Semua data tabel dan schematic joint yang ada akan dihapus permanen. Pastikan Anda sudah menyimpan atau meng-export drawing terlebih dahulu.</p>
+            </div>
+            <div class="clear-save-callout">
+                <i data-lucide="alert-triangle" class="icon-sm"></i>
+                <span>Disarankan untuk save / export file XLSX, PDF, atau PNG sebelum menghapus.</span>
+            </div>
+            <div class="mac-modal-actions">
+                <button type="button" id="btnCancelClearModal" class="btn-tool">Batal</button>
+                <button type="button" id="btnSaveBeforeClear" class="btn-tool">Save XLSX Dulu</button>
+                <button type="button" id="btnConfirmClearModal" class="btn-danger-solid">Tetap Clear Canvas</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import Parsing & Streaming Progress Modal (Blurred Backdrop) -->
+    <div id="importProgressBackdrop" class="modal-backdrop import-loading-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="importProgressTitle">
+        <div class="mac-modal import-progress-modal">
+            <div class="mac-modal-header">
+                <h2 id="importProgressTitle" class="mac-modal-title">Memproses Import Drawing</h2>
+                <p id="importProgressPhase" class="mac-modal-subtitle">Menyiapkan data...</p>
+            </div>
+            <div class="import-progress-track-wrap">
+                <div class="import-progress-meta">
+                    <span id="importProgressPages" class="import-progress-pages font-mono-tech">Page 0 / 0</span>
+                    <span id="importProgressPercent" class="import-progress-pct font-mono-tech">0%</span>
+                </div>
+                <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="importProgressBarWrap">
+                    <div id="importProgressFill" class="import-progress-fill" style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="mac-modal-actions">
+                <button type="button" id="btnCancelImportModal" class="btn-tool">Batalkan Import</button>
             </div>
         </div>
     </div>

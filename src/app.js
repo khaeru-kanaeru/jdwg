@@ -4,6 +4,8 @@ const canvas = document.getElementById('drawingCanvas');
 let ctx = canvas.getContext('2d');
 const canvasWrapper = document.getElementById('canvasWrapper');
 
+const STORAGE_KEY = 'jdm_workspace_v1';
+
 const appState = {
     rows: [],
     zoom: 1.0,
@@ -23,9 +25,15 @@ const appState = {
     selectedRowId: null,
     hitTargets: [],
     importJobId: 0,
-    sectionMode: 'merge', // 'merge' | 'split-comma' | 'split-all'
+    sectionMode: 'merge', // 'merge' | 'split-all'
     bridgeAlign: 'top', // 'top' | 'middle' | 'bottom'
+    theme: 'white', // 'white' | 'black' | 'green' | 'blueprint'
+    showGrid: true,
+    forceWhiteCanvas: false,
+    activeSwapAnim: null,
+    swapRafId: null,
     isExporting: false,
+    dwgName: '',
     lastExportBaseName: ''
 };
 
@@ -61,6 +69,90 @@ function escapeHtml(str) {
 // ==========================================
 // WIRE COLOR SPECIFICATION & RENDER HELPERS
 // ==========================================
+const THEME_CANVAS_PALETTES = {
+    white: {
+        bg: '#ffffff',
+        gridMinor: '#f1f5f9',
+        gridMajor: '#e2e8f0',
+        gridTick: null,
+        ink: '#0f172a',
+        mutedInk: '#334155',
+        nodeFill: '#ffffff',
+        boxBorder: '#0f172a',
+        tagBg: '#0f172a',
+        tagText: '#fbbf24',
+        crossInk: '#0369a1',
+        loopInk: '#7c3aed',
+        casingInk: '#334155',
+        accent: '#007aff',
+        accentSoft: 'rgba(0, 122, 255, 0.14)',
+        accentHalo: 'rgba(0, 122, 255, 0.28)'
+    },
+    black: {
+        bg: '#10141b',
+        gridMinor: '#19212e',
+        gridMajor: '#263247',
+        gridTick: null,
+        ink: '#e2e8f0',
+        mutedInk: '#94a3b8',
+        nodeFill: '#171e2b',
+        boxBorder: '#cbd5e1',
+        tagBg: '#1e293b',
+        tagText: '#fbbf24',
+        crossInk: '#38bdf8',
+        loopInk: '#c084fc',
+        casingInk: '#cbd5e1',
+        accent: '#38bdf8',
+        accentSoft: 'rgba(56, 189, 248, 0.16)',
+        accentHalo: 'rgba(56, 189, 248, 0.34)'
+    },
+    green: {
+        bg: '#114b36',
+        gridMinor: 'rgba(167, 243, 208, 0.13)',
+        gridMajor: 'rgba(209, 250, 229, 0.32)',
+        gridTick: 'rgba(236, 253, 245, 0.5)',
+        ink: '#ecfdf5',
+        mutedInk: '#a7f3d0',
+        nodeFill: '#0e3f2d',
+        boxBorder: '#d1fae5',
+        tagBg: '#072a1d',
+        tagText: '#fde047',
+        crossInk: '#38bdf8',
+        loopInk: '#e9d5ff',
+        casingInk: '#ecfdf5',
+        accent: '#34d399',
+        accentSoft: 'rgba(52, 211, 153, 0.18)',
+        accentHalo: 'rgba(52, 211, 153, 0.36)'
+    },
+    blueprint: {
+        bg: '#0c3c78',
+        gridMinor: 'rgba(186, 230, 253, 0.13)',
+        gridMajor: 'rgba(224, 242, 254, 0.32)',
+        gridTick: 'rgba(240, 249, 255, 0.45)',
+        ink: '#f0f9ff',
+        mutedInk: '#bae6fd',
+        nodeFill: '#093061',
+        boxBorder: '#e0f2fe',
+        tagBg: '#062044',
+        tagText: '#fde047',
+        crossInk: '#67e8f9',
+        loopInk: '#ddd6fe',
+        casingInk: '#f0f9ff',
+        accent: '#38bdf8',
+        accentSoft: 'rgba(56, 189, 248, 0.2)',
+        accentHalo: 'rgba(56, 189, 248, 0.38)'
+    }
+};
+
+function getEffectiveThemeId() {
+    if (appState.forceWhiteCanvas) return 'white';
+    return THEME_CANVAS_PALETTES[appState.theme] ? appState.theme : 'white';
+}
+
+function getCanvasThemePalette() {
+    return THEME_CANVAS_PALETTES[getEffectiveThemeId()] || THEME_CANVAS_PALETTES.white;
+}
+
 const WIRE_COLOR_MAP = {
     B: { hex: '#0f172a', needsCasing: false, label: 'Black' },
     W: { hex: '#ffffff', needsCasing: true, label: 'White' },
@@ -77,10 +169,76 @@ const WIRE_COLOR_MAP = {
     GY: { hex: '#64748b', needsCasing: false, label: 'Grey' }
 };
 
-function parseWireColorSpec(rawCode) {
+const THEME_WIRE_OVERRIDES = {
+    black: {
+        B: { hex: '#090d14', needsCasing: true, casingHex: '#cbd5e1' },
+        W: { hex: '#f8fafc', needsCasing: false },
+        R: { hex: '#ef4444', needsCasing: false },
+        L: { hex: '#60a5fa', needsCasing: false },
+        G: { hex: '#4ade80', needsCasing: false },
+        Y: { hex: '#facc15', needsCasing: false },
+        P: { hex: '#f472b6', needsCasing: false },
+        BR: { hex: '#d97706', needsCasing: false },
+        O: { hex: '#fb923c', needsCasing: false },
+        LG: { hex: '#86efac', needsCasing: false },
+        SB: { hex: '#7dd3fc', needsCasing: false },
+        V: { hex: '#c084fc', needsCasing: false },
+        GY: { hex: '#94a3b8', needsCasing: false }
+    },
+    green: {
+        B: { hex: '#0f172a', needsCasing: true, casingHex: '#d1fae5' },
+        W: { hex: '#ffffff', needsCasing: false },
+        R: { hex: '#f87171', needsCasing: false },
+        L: { hex: '#60a5fa', needsCasing: false },
+        G: { hex: '#22c55e', needsCasing: true, casingHex: '#ecfdf5' },
+        Y: { hex: '#fde047', needsCasing: false },
+        P: { hex: '#f472b6', needsCasing: false },
+        BR: { hex: '#d97706', needsCasing: false },
+        O: { hex: '#fb923c', needsCasing: false },
+        LG: { hex: '#86efac', needsCasing: true, casingHex: '#052e16' },
+        SB: { hex: '#7dd3fc', needsCasing: false },
+        V: { hex: '#c084fc', needsCasing: false },
+        GY: { hex: '#cbd5e1', needsCasing: false }
+    },
+    blueprint: {
+        B: { hex: '#0f172a', needsCasing: true, casingHex: '#e0f2fe' },
+        W: { hex: '#ffffff', needsCasing: false },
+        R: { hex: '#f87171', needsCasing: false },
+        L: { hex: '#3b82f6', needsCasing: true, casingHex: '#f0f9ff' },
+        G: { hex: '#4ade80', needsCasing: false },
+        Y: { hex: '#fde047', needsCasing: false },
+        P: { hex: '#f472b6', needsCasing: false },
+        BR: { hex: '#f59e0b', needsCasing: false },
+        O: { hex: '#fb923c', needsCasing: false },
+        LG: { hex: '#86efac', needsCasing: false },
+        SB: { hex: '#38bdf8', needsCasing: true, casingHex: '#082042' },
+        V: { hex: '#c4b5fd', needsCasing: false },
+        GY: { hex: '#cbd5e1', needsCasing: false }
+    }
+};
+
+function parseWireColorSpec(rawCode, themeId = 'white') {
     const cleaned = String(rawCode || '').trim();
+    const themeTable = THEME_WIRE_OVERRIDES[themeId] || null;
+    const resolveEntry = (key) => {
+        const base = WIRE_COLOR_MAP[key];
+        if (!base) return null;
+        if (themeTable && themeTable[key]) {
+            return { ...base, ...themeTable[key] };
+        }
+        return base;
+    };
+
+    const defaultPalette = THEME_CANVAS_PALETTES[themeId] || THEME_CANVAS_PALETTES.white;
+
     if (!cleaned) {
-        return { baseHex: '#0f172a', stripeHex: null, needsCasing: false, matched: false };
+        return {
+            baseHex: defaultPalette.ink,
+            stripeHex: null,
+            needsCasing: false,
+            casingHex: defaultPalette.casingInk,
+            matched: false
+        };
     }
 
     const upper = cleaned.toUpperCase();
@@ -95,23 +253,34 @@ function parseWireColorSpec(rawCode) {
         }
     }
 
-    const baseEntry = WIRE_COLOR_MAP[parts[0]];
+    const baseEntry = resolveEntry(parts[0]);
     if (!baseEntry) {
-        return { baseHex: '#0f172a', stripeHex: null, needsCasing: false, matched: false };
+        return {
+            baseHex: defaultPalette.ink,
+            stripeHex: null,
+            needsCasing: false,
+            casingHex: defaultPalette.casingInk,
+            matched: false
+        };
     }
 
-    const stripeEntry = parts.length > 1 ? WIRE_COLOR_MAP[parts[1]] : null;
+    const stripeEntry = parts.length > 1 ? resolveEntry(parts[1]) : null;
+    const needsCasing = Boolean(baseEntry.needsCasing || (stripeEntry && stripeEntry.needsCasing));
+    const casingHex = baseEntry.casingHex || stripeEntry?.casingHex || defaultPalette.casingInk;
+
     return {
         baseHex: baseEntry.hex,
         stripeHex: stripeEntry ? stripeEntry.hex : null,
-        needsCasing: Boolean(baseEntry.needsCasing || (stripeEntry && stripeEntry.needsCasing)),
+        needsCasing,
+        casingHex,
         matched: true
     };
 }
 
 function getWireSwatchCss(rawCode) {
-    const spec = parseWireColorSpec(rawCode);
-    if (!spec.matched) return '#0f172a';
+    const themeId = THEME_CANVAS_PALETTES[appState.theme] ? appState.theme : 'white';
+    const spec = parseWireColorSpec(rawCode, themeId);
+    if (!spec.matched) return spec.baseHex;
     if (spec.stripeHex) {
         return `linear-gradient(to bottom, ${spec.baseHex} 0%, ${spec.baseHex} 34%, ${spec.stripeHex} 34%, ${spec.stripeHex} 66%, ${spec.baseHex} 66%, ${spec.baseHex} 100%)`;
     }
@@ -120,7 +289,8 @@ function getWireSwatchCss(rawCode) {
 
 function drawColoredWirePath(points, rawColorCode, lineWidth = 2.2) {
     if (!points || points.length < 2) return;
-    const spec = parseWireColorSpec(rawColorCode);
+    const themeId = getEffectiveThemeId();
+    const spec = parseWireColorSpec(rawColorCode, themeId);
     const hasStripe = Boolean(spec.stripeHex);
     const effectiveWidth = hasStripe ? Math.max(lineWidth + 1.4, 3.6) : lineWidth;
 
@@ -137,11 +307,11 @@ function drawColoredWirePath(points, rawColorCode, lineWidth = 2.2) {
     ctx.lineCap = 'round';
     ctx.setLineDash([]);
 
-    // Outer dark casing for white/light wires so they stay sharp on white background
+    // Outer contrast casing so white/black/green/blue wires stay crisp against any background theme
     if (spec.needsCasing) {
         tracePoints();
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = effectiveWidth + 1.6;
+        ctx.strokeStyle = spec.casingHex || '#334155';
+        ctx.lineWidth = effectiveWidth + 1.8;
         ctx.stroke();
     }
 
@@ -151,7 +321,7 @@ function drawColoredWirePath(points, rawColorCode, lineWidth = 2.2) {
     ctx.lineWidth = effectiveWidth;
     ctx.stroke();
 
-    // Continuous solid center stripe splitting the base wire top & bottom (e.g. R-W = solid red top/bottom, solid white center)
+    // Continuous solid center stripe splitting the base wire top & bottom
     if (hasStripe) {
         tracePoints();
         ctx.lineCap = 'butt';
@@ -171,10 +341,21 @@ function isJointCode(code) {
 }
 
 function splitEndpointTokens(val) {
-    return String(val || '')
-        .split(',')
+    const normalized = String(val || '')
+        .replace(/(J\d+[A-Z]*)\s*\.\s*(?=J\d)/gi, '$1,');
+    const seen = new Set();
+    const tokens = [];
+    normalized
+        .split(/[,;]/)
         .map((s) => s.trim().toUpperCase())
-        .filter(Boolean);
+        .filter(Boolean)
+        .forEach((tok) => {
+            if (!seen.has(tok)) {
+                seen.add(tok);
+                tokens.push(tok);
+            }
+        });
+    return tokens;
 }
 
 function isJointTerminalName(termName) {
@@ -186,7 +367,7 @@ function isJointTerminalName(termName) {
     const firstLine = lines[0].toUpperCase();
     const firstPart = firstLine.split(',')[0].trim();
     if (!firstPart) return false;
-    return /^(?:[BRP](?:[-.\s]?\d|$)|55\d+00(?:\b|$)|565\d+00(?:\b|$))/i.test(firstPart);
+    return /^(?:[BRP](?:[-.\s]?\d|$)|55\d+00(?:\b|$)|565\d+00(?:\b|$)|SOLDER(?:\b|$)|SPLICE(?:\b|$))/i.test(firstPart);
 }
 
 function shouldSwapTerminalSides(from, to, termF, termR) {
@@ -255,7 +436,7 @@ function parseTableModel() {
     const wireRows = [];
     let currentContextJointCode = null;
 
-    function ensureJoint(code, jointSideText, isExplicit = false) {
+    function ensureJoint(code, jointSideText, isExplicit = false, explicitRowId = null) {
         if (!code) return null;
         if (!jointsMap.has(code)) {
             const parsed = jointSideText ? extractJointTermAndSpec(jointSideText) : { terminal: 'B1', spec: '' };
@@ -264,6 +445,7 @@ function parseTableModel() {
                 terminal: parsed.terminal,
                 spec: parsed.spec,
                 isExplicit,
+                centerRowId: isExplicit ? explicitRowId : null,
                 incoming: [],
                 outgoing: [],
                 bridges: [],
@@ -272,6 +454,9 @@ function parseTableModel() {
             });
         } else {
             const existing = jointsMap.get(code);
+            if (isExplicit && explicitRowId && !existing.centerRowId) {
+                existing.centerRowId = explicitRowId;
+            }
             if (isExplicit && !existing.isExplicit && jointSideText) {
                 const parsed = extractJointTermAndSpec(jointSideText);
                 existing.terminal = parsed.terminal;
@@ -315,7 +500,7 @@ function parseTableModel() {
                     isSelfLoop: true
                 });
             } else {
-                ensureJoint(f, termF || termR, true);
+                ensureJoint(f, termF || termR, true, row.id);
                 currentContextJointCode = f;
             }
         } else if (f || t || termF || termR) {
@@ -360,9 +545,8 @@ function parseTableModel() {
 
     // Track section grouping mode:
     // - 'merge': combine comma joints (J8,J9) and bridged joints (J1 -> J2)
-    // - 'split-comma': separate comma joints (J8,J9), keep bridged joints (J1 -> J2) connected
     // - 'split-all': separate all joints including bridges (FROM J1 - TO J2 becomes TO J2 / FROM J1 branch)
-    const sectionMode = appState.sectionMode || 'merge';
+    const sectionMode = appState.sectionMode === 'split-all' ? 'split-all' : 'merge';
     const mergeComma = sectionMode === 'merge';
     const splitBridges = sectionMode === 'split-all';
     const commaSectionPairs = [];
@@ -597,7 +781,7 @@ function getSelfLoopDisplaySpec(w) {
     const detailLines = [];
     const pushNonJointTerm = (lines) => {
         lines.forEach((ln, idx) => {
-            if (idx === 0 && isJointTerminalPartName(ln)) return;
+            if (idx === 0 && isJointTerminalName(ln)) return;
             if (!detailLines.includes(ln)) detailLines.push(ln);
         });
     };
@@ -861,6 +1045,7 @@ function addJointCenterRow(focusNew = false) {
     });
 
     refreshUI();
+    saveWorkspaceToStorage();
     if (focusNew) {
         focusLastTerminalInput(true);
     }
@@ -889,6 +1074,7 @@ function addMidStripRow(focusNew = false) {
     });
 
     refreshUI();
+    saveWorkspaceToStorage();
     if (focusNew) {
         focusLastTerminalInput(false);
     }
@@ -905,6 +1091,7 @@ function addRow(focusNew = false) {
         wireColor: ''
     });
     refreshUI();
+    saveWorkspaceToStorage();
 
     if (focusNew) {
         focusLastTerminalInput(false);
@@ -936,6 +1123,7 @@ function addRowToGroup(groupCode) {
         jDwg: groupKey
     });
     refreshUI();
+    saveWorkspaceToStorage();
 
     setTimeout(() => {
         const groupRows = document.querySelectorAll(`#cctTableBody tr[data-group-code="${groupKey}"]:not(.group-header-row) .term-f-input`);
@@ -970,11 +1158,38 @@ function updateRow(rowId, field, value) {
 
     updateTitleBlockAndWatermark();
     renderDiagram();
+    scheduleSaveWorkspace();
+}
+
+function startSwapCanvasAnimationLoop() {
+    if (appState.swapRafId) {
+        cancelAnimationFrame(appState.swapRafId);
+        appState.swapRafId = null;
+    }
+    const step = () => {
+        if (!appState.activeSwapAnim) return;
+        const elapsed = performance.now() - appState.activeSwapAnim.startTime;
+        if (elapsed >= appState.activeSwapAnim.duration) {
+            appState.activeSwapAnim = null;
+            appState.swapRafId = null;
+            renderDiagram();
+            return;
+        }
+        renderDiagram();
+        appState.swapRafId = requestAnimationFrame(step);
+    };
+    appState.swapRafId = requestAnimationFrame(step);
 }
 
 function switchFromTo(rowId) {
     const row = appState.rows.find((r) => r.id === rowId);
     if (!row) return;
+
+    const fTokens = splitEndpointTokens(row.from);
+    const tTokens = splitEndpointTokens(row.to);
+    const prevFromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
+    const prevToIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
+
     const tempEndpoint = row.from;
     row.from = row.to;
     row.to = tempEndpoint;
@@ -983,7 +1198,27 @@ function switchFromTo(rowId) {
     row.termF = row.termR;
     row.termR = tempTerm;
 
+    appState.selectedRowId = rowId;
+    appState.activeSwapAnim = {
+        rowId,
+        startTime: performance.now(),
+        duration: 480,
+        prevFromIsJoint,
+        prevToIsJoint
+    };
+
     refreshUI();
+    saveWorkspaceToStorage();
+
+    const tr = document.querySelector(`#cctTableBody tr[data-row-id="${rowId}"]`);
+    if (tr) {
+        tr.classList.remove('is-row-swapped');
+        void tr.offsetWidth;
+        tr.classList.add('is-row-swapped');
+        setTimeout(() => tr.classList.remove('is-row-swapped'), 460);
+    }
+
+    startSwapCanvasAnimationLoop();
     showToast('FROM ↔ TO & TERM-F ↔ TERM-R SWITCHED');
 }
 
@@ -993,65 +1228,83 @@ function deleteRow(rowId) {
         appState.rows.push({ id: generateId(), termF: '', from: '', to: '', termR: '', wireColor: '' });
     }
     refreshUI();
+    saveWorkspaceToStorage();
 }
 
-function clearAllData() {
+function hasAnyDrawingData() {
+    return appState.rows.some((r) =>
+        Boolean(
+            String(r.from || '').trim() ||
+            String(r.to || '').trim() ||
+            String(r.termF || '').trim() ||
+            String(r.termR || '').trim() ||
+            String(r.wireColor || '').trim()
+        )
+    );
+}
+
+function clearAllData(skipStorageReset = false) {
     appState.importJobId++;
+    if (appState.swapRafId) {
+        cancelAnimationFrame(appState.swapRafId);
+        appState.swapRafId = null;
+    }
+    appState.activeSwapAnim = null;
     appState.selectedSectionCode = null;
     appState.selectedRowId = null;
+    appState.collapsedGroups.clear();
+    setDwgName('', false);
     appState.rows = [
         { id: generateId(), termF: '', from: '', to: '', termR: '', wireColor: '' }
     ];
     resetView();
     refreshUI();
+    if (!skipStorageReset) {
+        saveWorkspaceToStorage();
+    }
     setTimeout(() => {
         const firstInput = document.querySelector('#cctTableBody .term-f-input');
         if (firstInput) firstInput.focus();
     }, 40);
 }
 
-function loadSampleDiagram() {
-    appState.importJobId++;
-    appState.selectedSectionCode = null;
-    appState.selectedRowId = null;
-    appState.rows = [
-        // Section J1: Multi-branch + Self-Loop CCT (J1 -> J1)
-        { id: generateId(), termF: 'B1\nES2000-2\nL=50\nCH/C:3.20~3.80', from: 'J1', to: 'J1', termR: '', wireColor: '' },
-        { id: generateId(), termF: '7116-2873\n101 1250\nAESSX 0.75f W', from: '11', to: 'J1', termR: 'B1\nES2000-2 L=50', wireColor: 'W' },
-        { id: generateId(), termF: 'B1', from: 'J1', to: '14', termR: '1241396-1\n102 450\nAVSS 0.5 R-W', wireColor: 'R-W' },
-        { id: generateId(), termF: 'B1', from: 'J1', to: '22', termR: '7116-3250\n103 620\nAV 1.25 B-W', wireColor: 'B-W' },
-        { id: generateId(), termF: 'B1', from: 'J1', to: 'J1', termR: 'B1', bridgeSpec: '104 95\nAVSS 0.5 Y-B', wireColor: 'Y-B' },
+function requestClearAllData() {
+    if (!hasAnyDrawingData()) {
+        clearAllData();
+        return;
+    }
+    const backdrop = document.getElementById('clearConfirmBackdrop');
+    if (!backdrop) {
+        clearAllData();
+        return;
+    }
+    backdrop.classList.remove('hidden');
+}
 
-        // Section J2 — J3 — J13: Multi-joint bridged chain with varying C-LENGTH distances & multi-hop jumper
-        { id: generateId(), termF: 'B-5.5\nES2000-2\nL=50', from: 'J13', to: 'J13', termR: '', wireColor: '' },
-        { id: generateId(), termF: '7116-2874\n1000 1150\nAVS 0.5 B', from: '13', to: 'J13', termR: 'B-5.5', wireColor: 'B' },
-        { id: generateId(), termF: 'B-5.5', from: 'J13', to: '25', termR: '7116-4025\n1001 970\nAVS 0.5 G-R', wireColor: 'G-R' },
-        { id: generateId(), termF: 'B-5.5', from: 'J13', to: '26', termR: '7116-4025\n1002 890\nAVS 0.5 L', wireColor: 'L' },
-        { id: generateId(), termF: 'B-5.5', from: 'J13', to: 'J3', termR: 'B-14', bridgeSpec: '1413 180\nAVS 2 B', wireColor: 'B' },
-        { id: generateId(), termF: 'B-5.5', from: 'J13', to: 'J2', termR: 'B-8', bridgeSpec: '504A 1850\nAEX 5 W-L', wireColor: 'W-L' },
+async function loadSampleDiagram() {
+    const jobId = ++appState.importJobId;
+    showImportProgressModal('Memuat Sample PPCS', 'Mengunduh data sample PPCS...', 'Menyiapkan data...', 5);
+    try {
+        const res = await fetch('/assets/sample_ppcs.csv', { cache: 'no-cache' });
+        if (!res.ok) throw new Error('Gagal mengunduh /assets/sample_ppcs.csv');
+        const csvText = await res.text();
+        if (jobId !== appState.importJobId) return;
 
-        { id: generateId(), termF: 'B-14\nES2000-3\nL=80', from: 'J3', to: 'J3', termR: '', wireColor: '' },
-        { id: generateId(), termF: '1241396-1\n782 1070\nAVSS 1.25 B', from: '38', to: 'J3', termR: 'B-14', wireColor: 'B' },
-        { id: generateId(), termF: '929974-1\n1526 3000\nAVSS 0.85 Y', from: '86', to: 'J3', termR: 'B-14', wireColor: 'Y' },
-        { id: generateId(), termF: 'B-14', from: 'J3', to: '45', termR: '8110-3060\n501D 760\nAEX 5 R', wireColor: 'R' },
-        { id: generateId(), termF: 'B-14', from: 'J3', to: '34', termR: '22124492070\n1563 1190\nAVS 2 B', wireColor: 'B' },
-        { id: generateId(), termF: 'B-14', from: 'J3', to: 'J2', termR: 'B-8', bridgeSpec: '501C 110\nAEX 5 B-W', wireColor: 'B-W' },
+        updateImportProgressModal('Membaca struktur CSV sample...', 'Parsing baris...', 18);
+        await yieldToMain(0);
 
-        { id: generateId(), termF: 'B-8\nES2000-3\nL=80', from: 'J2', to: 'J2', termR: '', wireColor: '' },
-        { id: generateId(), termF: '8100-3258\n501A 1300\nAEX 5 B', from: '39', to: 'J2', termR: 'B-8', wireColor: 'B' },
-        { id: generateId(), termF: 'B-8', from: 'J2', to: '54', termR: '8100-2566\n822 720\nAVS 0.5 O', wireColor: 'O' },
-        { id: generateId(), termF: 'B-8', from: 'J2', to: '84', termR: '7116-2874\n1418 2890\nAV 2 B', wireColor: 'B' },
+        const matrix = await parseCsvToMatrixChunked(csvText, jobId, (pct) => {
+            if (jobId !== appState.importJobId) return;
+            updateImportProgressModal('Membaca CSV sample PPCS...', 'Membaca baris...', 18 + Math.round(pct * 22));
+        });
+        if (!matrix || jobId !== appState.importJobId) return;
 
-        // Section J4,J5: Comma-grouped + bridge with mid-stripping
-        { id: generateId(), termF: 'B-5.5\nES2000-3\nL=75', from: 'J4', to: 'J4', termR: '', wireColor: '' },
-        { id: generateId(), termF: 'R8-6\n504 310\nAEX 8f B', from: '43A', to: 'J4', termR: 'B-5.5', wireColor: 'B' },
-        { id: generateId(), termF: 'B-5.5', from: 'J4', to: 'J5', termR: '565200\nES2000-2 L=40', bridgeSpec: '505 220\nAVSS 2 G', wireColor: 'G' },
-        { id: generateId(), termF: '565200\nES2000-2\nL=40', from: 'J5', to: 'J5', termR: '', wireColor: '' },
-        { id: generateId(), termF: '1241418-4\n506 480\nAVXS 3 O', from: '3', to: 'J5', termR: '565200', wireColor: 'O' }
-    ];
-    refreshUI();
-    fitView();
-    showToast('SAMPLE LOADED (MULTI-JOINT BRIDGE, PROXIMITY & SELF-LOOP)');
+        await parseAndStreamMatrixIncrementally(matrix, jobId, 'Sample PPCS (YA00055329-007)');
+    } catch (err) {
+        console.error(err);
+        hideImportProgressModal();
+        showToast('GAGAL MEMUAT SAMPLE CSV');
+    }
 }
 
 // ==========================================
@@ -1101,13 +1354,42 @@ function nextAnimFrame(delayMs = 0) {
     });
 }
 
-async function parseCsvToMatrixChunked(text, jobId) {
+function showImportProgressModal(title, phase, pageText, percent) {
+    const backdrop = document.getElementById('importProgressBackdrop');
+    if (!backdrop) return;
+    backdrop.classList.remove('hidden');
+    const titleEl = document.getElementById('importProgressTitle');
+    if (titleEl && title) titleEl.textContent = title;
+    updateImportProgressModal(phase, pageText, percent);
+}
+
+function updateImportProgressModal(phase, pageText, percent) {
+    const phaseEl = document.getElementById('importProgressPhase');
+    const pagesEl = document.getElementById('importProgressPages');
+    const pctEl = document.getElementById('importProgressPercent');
+    const fillEl = document.getElementById('importProgressFill');
+    const wrapEl = document.getElementById('importProgressBarWrap');
+
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    if (phaseEl && phase !== undefined && phase !== null) phaseEl.textContent = phase;
+    if (pagesEl && pageText !== undefined && pageText !== null) pagesEl.textContent = pageText;
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+    if (fillEl) fillEl.style.width = `${clamped}%`;
+    if (wrapEl) wrapEl.setAttribute('aria-valuenow', String(clamped));
+}
+
+function hideImportProgressModal() {
+    const backdrop = document.getElementById('importProgressBackdrop');
+    if (backdrop) backdrop.classList.add('hidden');
+}
+
+async function parseCsvToMatrixChunked(text, jobId, onProgress = null) {
     const rows = [];
     let cur = [];
     let val = '';
     let inQuotes = false;
     const len = text.length;
-    const chunkChars = 40000;
+    const chunkChars = 50000;
     let nextYield = chunkChars;
 
     for (let i = 0; i < len; i++) {
@@ -1143,6 +1425,7 @@ async function parseCsvToMatrixChunked(text, jobId) {
         if (i >= nextYield) {
             nextYield += chunkChars;
             if (jobId !== appState.importJobId) return null;
+            if (typeof onProgress === 'function') onProgress(i / Math.max(1, len));
             await yieldToMain(0);
         }
     }
@@ -1151,11 +1434,11 @@ async function parseCsvToMatrixChunked(text, jobId) {
         while (cur.length > 0 && cur[cur.length - 1] === '') cur.pop();
         rows.push(cur);
     }
+    if (typeof onProgress === 'function') onProgress(1);
     return rows;
 }
 
 async function streamImportedRowsProgressively(parsedRows, jobId, sourceSheetName = '') {
-    // Group rows in natural section order using a temporary parse so each section streams in cleanly start-to-finish
     const prevRows = appState.rows;
     appState.rows = parsedRows;
     const fullModel = parseTableModel();
@@ -1172,92 +1455,36 @@ async function streamImportedRowsProgressively(parsedRows, jobId, sourceSheetNam
     appState.collapsedGroups.clear();
     if (tbody) tbody.innerHTML = '';
 
-    // Scale batch size dynamically for large files so the UI never freezes
-    const isLargeImport = totalRows > 320 || totalSections > 40;
-    const sectionsPerYield = isLargeImport ? (totalRows > 1200 ? 6 : 3) : 1;
-    const canvasRedrawInterval = isLargeImport ? Math.max(4, Math.ceil(totalSections / 10)) : 1;
-    const stepDelay = isLargeImport ? 0 : (totalSections > 15 ? 24 : 42);
+    const isLargeImport = totalRows > 180 || totalSections > 20;
+    const sectionsPerYield = isLargeImport ? (totalSections > 50 ? 4 : 2) : 1;
+    const canvasRedrawInterval = isLargeImport ? Math.max(3, Math.ceil(totalSections / 12)) : 1;
     let loadedSections = 0;
 
     for (let gIdx = 0; gIdx < totalSections; gIdx++) {
         if (jobId !== appState.importJobId) return;
         const group = orderedGroups[gIdx];
 
-        if (isLargeImport) {
-            const frag = tbody ? document.createDocumentFragment() : null;
-            const newTextareas = [];
-            if (frag) frag.appendChild(createGroupHeaderRowEl(group, false, false));
+        // Default all CCT & Joint table sections to collapsed
+        appState.collapsedGroups.add(group.code);
+        group.rows.forEach((r) => appState.rows.push(r));
 
-            for (let idxInGroup = 0; idxInGroup < group.rows.length; idxInGroup++) {
-                const row = group.rows[idxInGroup];
-                appState.rows.push(row);
-                if (frag) {
-                    const isLastOverall = appState.rows.length === totalRows && idxInGroup === group.rows.length - 1;
-                    const tr = createDataRowEl(row, idxInGroup, group, fullModel.jointCodes, isLastOverall, false);
-                    frag.appendChild(tr);
-                    const taF = tr.querySelector('.term-f-input');
-                    const taR = tr.querySelector('.term-r-input');
-                    if (taF) newTextareas.push(taF);
-                    if (taR) newTextareas.push(taR);
-                }
-            }
+        if (tbody) {
+            tbody.appendChild(createGroupHeaderRowEl(group, true, !isLargeImport));
+        }
 
-            if (tbody && frag) {
-                tbody.appendChild(frag);
-                newTextareas.forEach(autoResizeTextarea);
-            }
-
-            loadedSections++;
-            if (loadedSections % sectionsPerYield === 0 || loadedSections === totalSections) {
-                updateTitleBlockAndWatermark();
-                if (loadedSections % canvasRedrawInterval === 0 || loadedSections === totalSections) {
-                    fitView();
-                }
-                showToast(`MEMUAT ${loadedSections}/${totalSections} SECTIONS (${appState.rows.length}/${totalRows})...`);
-                await yieldToMain(0);
-            }
-        } else {
-            const chunkSize = group.rows.length > 6 ? 4 : group.rows.length;
-            const headerTr = tbody ? createGroupHeaderRowEl(group, false, true) : null;
-            if (tbody && headerTr) {
-                tbody.appendChild(headerTr);
-            }
-
-            for (let offset = 0; offset < group.rows.length; offset += chunkSize) {
-                if (jobId !== appState.importJobId) return;
-                const subRows = group.rows.slice(offset, offset + chunkSize);
-                const frag = tbody ? document.createDocumentFragment() : null;
-                const newTextareas = [];
-
-                subRows.forEach((row, subIdx) => {
-                    appState.rows.push(row);
-                    if (frag) {
-                        const idxInGroup = offset + subIdx;
-                        const isLastOverall = appState.rows.length === totalRows && subIdx === subRows.length - 1;
-                        const tr = createDataRowEl(row, idxInGroup, group, fullModel.jointCodes, isLastOverall, true);
-                        frag.appendChild(tr);
-                        const taF = tr.querySelector('.term-f-input');
-                        const taR = tr.querySelector('.term-r-input');
-                        if (taF) newTextareas.push(taF);
-                        if (taR) newTextareas.push(taR);
-                    }
-                });
-
-                if (tbody && frag) {
-                    tbody.appendChild(frag);
-                    newTextareas.forEach(autoResizeTextarea);
-                }
-
-                if (offset + chunkSize < group.rows.length) {
-                    await nextAnimFrame(12);
-                }
-            }
-
-            loadedSections++;
+        loadedSections++;
+        if (loadedSections % sectionsPerYield === 0 || loadedSections === totalSections) {
+            const pct = 65 + Math.round((loadedSections / Math.max(1, totalSections)) * 35);
+            updateImportProgressModal(
+                `Menampilkan section ${group.code}...`,
+                `Page ${loadedSections} / ${totalSections} · ${appState.rows.length}/${totalRows} CCT`,
+                pct
+            );
             updateTitleBlockAndWatermark();
-            fitView();
-            showToast(`MEMUAT ${loadedSections}/${totalSections}: ${group.code}...`);
-            await nextAnimFrame(stepDelay);
+            if (loadedSections % canvasRedrawInterval === 0 || loadedSections === totalSections) {
+                fitView();
+            }
+            await yieldToMain(0);
         }
     }
 
@@ -1267,6 +1494,8 @@ async function streamImportedRowsProgressively(parsedRows, jobId, sourceSheetNam
     fitView();
     syncTableSearchHighlights();
     syncTableSelectionHighlights();
+    saveWorkspaceToStorage();
+    hideImportProgressModal();
     const sheetSuffix = sourceSheetName ? ` (${sourceSheetName})` : '';
     showToast(`IMPORTED ${totalRows} JOINT ROWS · ${totalSections} SECTIONS${sheetSuffix}`);
 }
@@ -1290,27 +1519,677 @@ function selectWorkbookTargetSheet(workbook) {
     return { sheetName: names[0], isPpcs: false, isJoint: false, isAutoDetected: false };
 }
 
+function parseTsvToMatrix(text) {
+    const rows = [];
+    let cur = [];
+    let val = '';
+    let inQuotes = false;
+    const str = String(text || '');
+
+    for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (inQuotes) {
+            if (ch === '"' && str[i + 1] === '"') {
+                val += '"';
+                i++;
+            } else if (ch === '"') {
+                inQuotes = false;
+            } else {
+                val += ch;
+            }
+        } else {
+            if (ch === '"' && val.length === 0) {
+                inQuotes = true;
+            } else if (ch === '\t') {
+                cur.push(val);
+                val = '';
+            } else if (ch === '\r') {
+                continue;
+            } else if (ch === '\n') {
+                cur.push(val);
+                rows.push(cur);
+                cur = [];
+                val = '';
+            } else {
+                val += ch;
+            }
+        }
+    }
+    if (val.length > 0 || cur.length > 0) {
+        cur.push(val);
+        rows.push(cur);
+    }
+    return rows.filter((r) => r.some((cell) => String(cell || '').trim() !== ''));
+}
+
+function detectHeaderlessPpcsLayout(matrix) {
+    const sampleRows = matrix
+        .filter((r) => Array.isArray(r) && r.length >= 6 && r.some((c) => String(c || '').trim() !== ''))
+        .slice(0, 25);
+    if (sampleRows.length === 0) return null;
+
+    const wireKindRe = /^(?:AESSX|AVSS|AVS|AEX|AV|CAVS|CIVUS|TXL|GXL|FLRY|SXL|TVSS|HFSSX|AESSXF|AVSSF|AVX|CIVUS-F)$/i;
+    const wireSizeRe = /^\d+(?:\.\d+)?[fF]?$/;
+    const shortEndpointRe = /^[A-Z0-9,./ -]{1,18}$/i;
+
+    let bestFromIdx = -1;
+    let bestScore = 0;
+
+    for (const candidateFrom of [2, 1, 0, 3]) {
+        let totalScore = 0;
+        let matchedRows = 0;
+
+        for (const r of sampleRows) {
+            if (r.length <= candidateFrom + 5) continue;
+            const f = cleanCellStr(r[candidateFrom]).toUpperCase();
+            const t = cleanCellStr(r[candidateFrom + 1]).toUpperCase();
+            if (!f && !t) continue;
+
+            let rowScore = 0;
+            const fTokens = splitEndpointTokens(f);
+            const tTokens = splitEndpointTokens(t);
+            const hasJoint = fTokens.some(isJointCode) || tTokens.some(isJointCode);
+            if (hasJoint) rowScore += 3;
+            if (f && t && shortEndpointRe.test(f) && shortEndpointRe.test(t)) rowScore += 1;
+
+            const cct = cleanCellStr(r[candidateFrom + 2]);
+            if (cct && /^[A-Z0-9-]{1,12}$/i.test(cct)) rowScore += 1;
+
+            const kind = cleanCellStr(r[candidateFrom + 3]);
+            if (kind && (wireKindRe.test(kind) || /^[A-Z]{2,7}$/.test(kind))) rowScore += 2;
+
+            const size = cleanCellStr(r[candidateFrom + 4]);
+            if (size && wireSizeRe.test(size)) rowScore += 2;
+
+            const color = cleanCellStr(r[candidateFrom + 5]);
+            if (color && parseWireColorSpec(color).matched) rowScore += 1.5;
+
+            const wire = cleanCellStr(r[candidateFrom + 6]);
+            if (wire && /\s/.test(wire) && (wireKindRe.test(wire.split(/\s+/)[0]) || /\d+(?:\.\d+)?[fF]?\s+[A-Z]/i.test(wire))) {
+                rowScore += 3;
+            }
+
+            const cLen = cleanCellStr(r[candidateFrom + 7]);
+            if (cLen && /^\d+(?:\.\d+)?$/.test(cLen)) rowScore += 2;
+
+            const jDwg = cleanCellStr(r[candidateFrom + 9]).toUpperCase();
+            if (jDwg && splitEndpointTokens(jDwg).some(isJointCode)) rowScore += 3;
+
+            const termF = cleanCellStr(r[candidateFrom + 14]);
+            const termR = cleanCellStr(r[candidateFrom + 21]);
+            if (isJointTerminalName(termF) || isJointTerminalName(termR)) rowScore += 2.5;
+
+            if (rowScore >= 5) matchedRows++;
+            totalScore += rowScore;
+        }
+
+        const avgScore = totalScore / Math.max(1, sampleRows.length);
+        if (matchedRows > 0 && avgScore >= 6 && totalScore > bestScore) {
+            bestScore = totalScore;
+            bestFromIdx = candidateFrom;
+        }
+    }
+
+    if (bestFromIdx === -1) return null;
+
+    const maxCols = sampleRows.reduce((m, r) => Math.max(m, r.length), 0);
+    return {
+        startRowIdx: 0,
+        fromIdx: bestFromIdx,
+        toIdx: bestFromIdx + 1,
+        cctIdx: bestFromIdx + 2 < maxCols ? bestFromIdx + 2 : -1,
+        kindIdx: bestFromIdx + 3 < maxCols ? bestFromIdx + 3 : -1,
+        sizeIdx: bestFromIdx + 4 < maxCols ? bestFromIdx + 4 : -1,
+        colorIdx: bestFromIdx + 5 < maxCols ? bestFromIdx + 5 : -1,
+        wireIdx: bestFromIdx + 6 < maxCols ? bestFromIdx + 6 : -1,
+        lenIdx: bestFromIdx + 7 < maxCols ? bestFromIdx + 7 : -1,
+        jDwgIdx: bestFromIdx + 9 < maxCols ? bestFromIdx + 9 : -1,
+        termFIdx: bestFromIdx + 14 < maxCols ? bestFromIdx + 14 : -1,
+        noteFIdx: bestFromIdx + 15 < maxCols ? bestFromIdx + 15 : -1,
+        tubeFIdx: bestFromIdx + 19 < maxCols ? bestFromIdx + 19 : -1,
+        termRIdx: bestFromIdx + 21 < maxCols ? bestFromIdx + 21 : -1,
+        noteRIdx: bestFromIdx + 22 < maxCols ? bestFromIdx + 22 : -1,
+        tubeRIdx: bestFromIdx + 26 < maxCols ? bestFromIdx + 26 : -1,
+        legacyTermIdx: -1,
+        isPPCSFormat: true,
+        formatLabel: 'PPCS'
+    };
+}
+
+function detectSimpleTablePaste(matrix) {
+    const sampleRows = matrix
+        .filter((r) => Array.isArray(r) && r.length >= 2 && r.some((c) => String(c || '').trim() !== ''))
+        .slice(0, 20);
+    if (sampleRows.length === 0) return null;
+
+    const maxCols = sampleRows.reduce((m, r) => Math.max(m, r.length), 0);
+    if (maxCols < 2 || maxCols > 8) return null;
+
+    const scoreEndpointPair = (idxA, idxB) => {
+        let score = 0;
+        for (const r of sampleRows) {
+            const a = cleanCellStr(r[idxA]).toUpperCase();
+            const b = cleanCellStr(r[idxB]).toUpperCase();
+            if (!a && !b) continue;
+            if (a.includes('\n') || b.includes('\n')) {
+                score -= 2;
+                continue;
+            }
+            const aTokens = splitEndpointTokens(a);
+            const bTokens = splitEndpointTokens(b);
+            if (aTokens.some(isJointCode) || bTokens.some(isJointCode)) score += 3;
+            if (a.length <= 14 && b.length <= 14) score += 1;
+        }
+        return score;
+    };
+
+    // Check [Term-F, From, To, Term-R, Color, J-Dwg] vs [From, To, Term-F, Term-R, Color, J-Dwg]
+    const appTableScore = maxCols >= 3 ? scoreEndpointPair(1, 2) : -999;
+    const fromFirstScore = scoreEndpointPair(0, 1);
+
+    if (appTableScore >= fromFirstScore && appTableScore > 0 && maxCols >= 3) {
+        return {
+            startRowIdx: 0,
+            termFIdx: 0,
+            fromIdx: 1,
+            toIdx: 2,
+            termRIdx: maxCols >= 4 ? 3 : -1,
+            colorIdx: maxCols >= 5 ? 4 : -1,
+            jDwgIdx: maxCols >= 6 ? 5 : -1,
+            cctIdx: -1,
+            kindIdx: -1,
+            sizeIdx: -1,
+            wireIdx: -1,
+            lenIdx: -1,
+            tubeFIdx: -1,
+            tubeRIdx: -1,
+            noteFIdx: -1,
+            noteRIdx: -1,
+            legacyTermIdx: -1,
+            isPPCSFormat: false,
+            formatLabel: 'TABLE'
+        };
+    }
+
+    if (fromFirstScore > 0) {
+        return {
+            startRowIdx: 0,
+            fromIdx: 0,
+            toIdx: 1,
+            termFIdx: maxCols >= 3 ? 2 : -1,
+            termRIdx: maxCols >= 4 ? 3 : -1,
+            colorIdx: maxCols >= 5 ? 4 : -1,
+            jDwgIdx: maxCols >= 6 ? 5 : -1,
+            cctIdx: -1,
+            kindIdx: -1,
+            sizeIdx: -1,
+            wireIdx: -1,
+            lenIdx: -1,
+            tubeFIdx: -1,
+            tubeRIdx: -1,
+            noteFIdx: -1,
+            noteRIdx: -1,
+            legacyTermIdx: -1,
+            isPPCSFormat: false,
+            formatLabel: 'TABLE'
+        };
+    }
+
+    return null;
+}
+
+function findSpreadsheetLayout(matrix, allowHeaderlessFallback = false) {
+    if (!Array.isArray(matrix) || matrix.length === 0) return null;
+    const searchLimit = Math.min(matrix.length, 60);
+
+    for (let r = 0; r < searchLimit; r++) {
+        const rowCells = matrix[r];
+        if (!Array.isArray(rowCells)) continue;
+
+        const tempMap = {};
+        rowCells.forEach((cell, cIdx) => {
+            const norm = normalizeHeaderCell(cell);
+            if (norm && tempMap[norm] === undefined) {
+                tempMap[norm] = cIdx;
+            }
+        });
+
+        if (tempMap['FROM'] !== undefined && tempMap['TO'] !== undefined) {
+            const findCol = (candidates) => {
+                for (const name of candidates) {
+                    if (tempMap[name] !== undefined) return tempMap[name];
+                }
+                return -1;
+            };
+            const findColPrefix = (prefix) => {
+                const key = Object.keys(tempMap).find((k) => k.startsWith(prefix));
+                return key !== undefined ? tempMap[key] : -1;
+            };
+
+            const termFIdx = findCol(['TERM-F', 'TERMF', 'TERM F', 'TERM_F']);
+            const termRIdx = findCol(['TERM-R', 'TERMR', 'TERM R', 'TERM_R']);
+            const legacyTermKey = Object.keys(tempMap).find((k) => k.includes('TERMINAL'));
+            const cctIdx = findCol(['CCT NO', 'CCT', 'CIRCUIT', 'NO CCT']);
+            const lenIdx = findCol(['C-LENGTH', 'LENGTH', 'C LENGTH', 'C_LENGTH']);
+            const wireIdx = findCol(['WIRE']);
+            const kindIdx = findCol(['KIND']);
+            const sizeIdx = findCol(['SIZE']);
+            let colorIdx = findCol(['WIRE COLOR', 'WIRE_COLOR', 'COLOR', 'COLOP', 'WARNA']);
+            if (colorIdx === -1) colorIdx = findColPrefix('COLO');
+
+            const isPPCSFormat = cctIdx !== -1 || wireIdx !== -1 || lenIdx !== -1;
+
+            return {
+                startRowIdx: r + 1,
+                fromIdx: tempMap['FROM'],
+                toIdx: tempMap['TO'],
+                jDwgIdx: findCol(['J-DWG', 'JDWG', 'J DWG', 'J_DWG']),
+                termFIdx,
+                termRIdx,
+                legacyTermIdx: legacyTermKey ? tempMap[legacyTermKey] : -1,
+                cctIdx,
+                lenIdx,
+                wireIdx,
+                kindIdx,
+                sizeIdx,
+                colorIdx,
+                tubeFIdx: findCol(['TUBE-F1', 'TUBE-F', 'TUBE F1']),
+                tubeRIdx: findCol(['TUBE-R1', 'TUBE-R', 'TUBE R1']),
+                noteFIdx: findCol(['NOTE-F', 'NOTE F']),
+                noteRIdx: findCol(['NOTE-R', 'NOTE R', 'NOTE-P']),
+                isPPCSFormat,
+                formatLabel: isPPCSFormat ? 'PPCS' : 'EXCEL'
+            };
+        }
+    }
+
+    if (allowHeaderlessFallback) {
+        return detectHeaderlessPpcsLayout(matrix) || detectSimpleTablePaste(matrix);
+    }
+    return null;
+}
+
+function parseSpreadsheetSingleRow(rowCells, layout) {
+    if (!Array.isArray(rowCells)) return null;
+    const {
+        fromIdx,
+        toIdx,
+        jDwgIdx,
+        termFIdx,
+        termRIdx,
+        legacyTermIdx,
+        cctIdx,
+        lenIdx,
+        wireIdx,
+        kindIdx,
+        sizeIdx,
+        colorIdx,
+        tubeFIdx,
+        tubeRIdx,
+        noteFIdx,
+        noteRIdx,
+        isPPCSFormat
+    } = layout;
+
+    const from = cleanCellStr(rowCells[fromIdx]).toUpperCase();
+    const to = cleanCellStr(rowCells[toIdx]).toUpperCase();
+    const jDwg = jDwgIdx !== -1 ? cleanCellStr(rowCells[jDwgIdx]).toUpperCase() : '';
+
+    if (!from && !to) return null;
+    if (from === 'FROM' && to === 'TO') return null;
+
+    const fTokens = splitEndpointTokens(from);
+    const tTokens = splitEndpointTokens(to);
+    const hasEndpointJoint = fTokens.some(isJointCode) || tTokens.some(isJointCode);
+
+    // Accept rows that reference any joint code (including J0!) in FROM or TO even when J-Dwg column is blank
+    if (jDwgIdx !== -1 && !jDwg && !hasEndpointJoint) {
+        return null;
+    }
+
+    const effectiveJDwg = jDwg || (hasEndpointJoint ? [...fTokens, ...tTokens].filter(isJointCode).join(',') : '');
+
+    let termF = termFIdx !== -1 ? cleanCellStr(rowCells[termFIdx]) : '';
+    let termR = termRIdx !== -1 ? cleanCellStr(rowCells[termRIdx]) : '';
+    let wireColor = colorIdx !== -1 ? cleanCellStr(rowCells[colorIdx]) : '';
+    let bridgeSpec = '';
+
+    const swapTermSides = shouldSwapTerminalSides(from, to, termF, termR);
+    if (swapTermSides) {
+        const tmpTerm = termF;
+        termF = termR;
+        termR = tmpTerm;
+    }
+
+    if (isPPCSFormat) {
+        const cct = cctIdx !== -1 ? cleanCellStr(rowCells[cctIdx]) : '';
+        const cLen = lenIdx !== -1 ? cleanCellStr(rowCells[lenIdx]) : '';
+        const wire = wireIdx !== -1
+            ? cleanCellStr(rowCells[wireIdx])
+            : [
+                kindIdx !== -1 ? cleanCellStr(rowCells[kindIdx]) : '',
+                sizeIdx !== -1 ? cleanCellStr(rowCells[sizeIdx]) : '',
+                wireColor
+            ].filter(Boolean).join(' ');
+
+        if (!wireColor && wire) {
+            const wireTokens = wire.split(/\s+/).filter(Boolean);
+            const lastToken = wireTokens[wireTokens.length - 1];
+            if (lastToken && parseWireColorSpec(lastToken).matched) {
+                wireColor = lastToken;
+            }
+        }
+
+        let tubeF = tubeFIdx !== -1 ? cleanCellStr(rowCells[tubeFIdx]) : '';
+        let tubeR = tubeRIdx !== -1 ? cleanCellStr(rowCells[tubeRIdx]) : '';
+        let noteF = noteFIdx !== -1 ? cleanCellStr(rowCells[noteFIdx]) : '';
+        let noteR = noteRIdx !== -1 ? cleanCellStr(rowCells[noteRIdx]) : '';
+
+        if (swapTermSides) {
+            const tmpTube = tubeF;
+            tubeF = tubeR;
+            tubeR = tmpTube;
+            const tmpNote = noteF;
+            noteF = noteR;
+            noteR = tmpNote;
+        }
+
+        const cctLenLine = [cct, cLen].filter(Boolean).join(' ');
+        const wireLines = [cctLenLine, wire].filter(Boolean);
+
+        const fromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
+        const toIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
+
+        const fParts = [termF, tubeF, noteF].filter(Boolean);
+        const rParts = [termR, tubeR, noteR].filter(Boolean);
+
+        if (fromIsJoint && toIsJoint) {
+            bridgeSpec = wireLines.join('\n');
+        } else if (toIsJoint && !fromIsJoint) {
+            fParts.push(...wireLines);
+        } else if (fromIsJoint && !toIsJoint) {
+            rParts.push(...wireLines);
+        } else {
+            fParts.push(...wireLines);
+        }
+
+        termF = fParts.join('\n');
+        termR = rParts.join('\n');
+    } else if (termFIdx === -1 && termRIdx === -1 && legacyTermIdx !== -1) {
+        const legacyVal = cleanCellStr(rowCells[legacyTermIdx]);
+        const fromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
+        const toIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
+        if (fromIsJoint && !toIsJoint) {
+            termR = legacyVal;
+        } else {
+            termF = legacyVal;
+        }
+    }
+
+    return {
+        id: generateId(),
+        termF,
+        from,
+        to,
+        termR,
+        wireColor,
+        bridgeSpec,
+        jDwg: effectiveJDwg
+    };
+}
+
+async function parseSpreadsheetMatrixToRows(matrix, options = {}) {
+    const { isClipboardPaste = false, jobId = null } = options;
+    if (!Array.isArray(matrix) || matrix.length === 0) {
+        return { rows: [], formatLabel: '', hasJDwgCol: false, headerMissing: true };
+    }
+
+    const layout = findSpreadsheetLayout(matrix, isClipboardPaste);
+    if (!layout) {
+        return { rows: [], formatLabel: '', hasJDwgCol: false, headerMissing: true };
+    }
+
+    const parsedRows = [];
+    for (let r = layout.startRowIdx; r < matrix.length; r++) {
+        if (jobId !== null && (r - layout.startRowIdx) % 80 === 0) {
+            if (jobId !== appState.importJobId) {
+                return { rows: [], formatLabel: layout.formatLabel, hasJDwgCol: layout.jDwgIdx !== -1, cancelled: true };
+            }
+            await yieldToMain(0);
+        }
+        const parsedRow = parseSpreadsheetSingleRow(matrix[r], layout);
+        if (parsedRow) parsedRows.push(parsedRow);
+    }
+
+    return {
+        rows: parsedRows,
+        formatLabel: layout.formatLabel,
+        hasJDwgCol: layout.jDwgIdx !== -1,
+        headerMissing: false
+    };
+}
+
+async function parseAndStreamMatrixIncrementally(matrix, jobId, sourceLabel = '') {
+    const layout = findSpreadsheetLayout(matrix, false);
+    if (!layout) {
+        hideImportProgressModal();
+        showToast('HEADER KOLOM FROM & TO TIDAK DITEMUKAN');
+        return;
+    }
+
+    const totalMatrixRows = Math.max(1, matrix.length - layout.startRowIdx);
+    const batchMatrixSize = Math.max(18, Math.min(45, Math.ceil(totalMatrixRows / 14)));
+
+    appState.rows = [];
+    appState.selectedSectionCode = null;
+    appState.selectedRowId = null;
+    appState.collapsedGroups.clear();
+
+    let totalParsedCount = 0;
+    let lastSectionCount = 0;
+    let redrawTick = 0;
+
+    for (let r = layout.startRowIdx; r < matrix.length; r += batchMatrixSize) {
+        if (jobId !== appState.importJobId) return;
+
+        const batchEnd = Math.min(matrix.length, r + batchMatrixSize);
+        let addedInBatch = 0;
+        for (let i = r; i < batchEnd; i++) {
+            const parsedRow = parseSpreadsheetSingleRow(matrix[i], layout);
+            if (parsedRow) {
+                appState.rows.push(parsedRow);
+                totalParsedCount++;
+                addedInBatch++;
+            }
+        }
+
+        const doneRows = batchEnd - layout.startRowIdx;
+        const pct = 40 + Math.round((doneRows / totalMatrixRows) * 58);
+
+        if (addedInBatch > 0) {
+            const { jointsList, jointCodes, clusters } = parseTableModel();
+            const groups = getGroupedTableRows(jointsList, jointCodes, clusters);
+            groups.forEach((g) => appState.collapsedGroups.add(g.code));
+            lastSectionCount = groups.length;
+
+            renderTableRows();
+            updateTitleBlockAndWatermark();
+            redrawTick++;
+            if (redrawTick % 2 === 1 || batchEnd >= matrix.length) {
+                fitView();
+            }
+
+            updateImportProgressModal(
+                `Mem-parse & menampilkan bertahap (${totalParsedCount} CCT)...`,
+                `Page ${lastSectionCount} Section · Baris ${doneRows}/${totalMatrixRows}`,
+                pct
+            );
+        } else {
+            updateImportProgressModal(
+                `Memindai baris ${doneRows}/${totalMatrixRows}...`,
+                `Page ${lastSectionCount} Section`,
+                pct
+            );
+        }
+
+        await yieldToMain(0);
+    }
+
+    if (jobId !== appState.importJobId) return;
+
+    if (totalParsedCount === 0) {
+        clearAllData(true);
+        hideImportProgressModal();
+        showToast(layout.jDwgIdx !== -1 ? 'TIDAK ADA BARIS DENGAN VALUE J-DWG / JOINT' : 'FORMAT KOLOM TIDAK SESUAI');
+        return;
+    }
+
+    updateImportProgressModal('Finalisasi schematic...', `Total ${lastSectionCount} Section · ${totalParsedCount} CCT`, 100);
+    collapseAllTableGroups(false);
+    updateTitleBlockAndWatermark();
+    fitView();
+    syncTableSearchHighlights();
+    syncTableSelectionHighlights();
+    saveWorkspaceToStorage();
+    await yieldToMain(40);
+    hideImportProgressModal();
+
+    const suffix = sourceLabel ? ` (${sourceLabel})` : '';
+    showToast(`IMPORTED ${totalParsedCount} JOINT ROWS · ${lastSectionCount} SECTIONS${suffix}`);
+}
+
+async function readAndStreamWorksheetIncrementally(worksheet, sheetLabel, jobId) {
+    if (!worksheet || !worksheet['!ref']) {
+        hideImportProgressModal();
+        showToast('SHEET EXCEL KOSONG');
+        return;
+    }
+
+    const fullRange = XLSX.utils.decode_range(worksheet['!ref']);
+    const headerScanEnd = Math.min(fullRange.e.r, fullRange.s.r + 59);
+    const headerMatrix = XLSX.utils.sheet_to_json(worksheet, {
+        header: 1,
+        defval: '',
+        range: { s: { r: fullRange.s.r, c: fullRange.s.c }, e: { r: headerScanEnd, c: fullRange.e.c } }
+    });
+
+    const layout = findSpreadsheetLayout(headerMatrix, false);
+    if (!layout) {
+        hideImportProgressModal();
+        showToast('HEADER KOLOM FROM & TO TIDAK DITEMUKAN');
+        return;
+    }
+
+    const firstDataAbsRow = fullRange.s.r + layout.startRowIdx;
+    const totalExcelRows = Math.max(1, fullRange.e.r - firstDataAbsRow + 1);
+    const chunkHeight = Math.max(24, Math.min(60, Math.ceil(totalExcelRows / 14)));
+
+    appState.rows = [];
+    appState.selectedSectionCode = null;
+    appState.selectedRowId = null;
+    appState.collapsedGroups.clear();
+
+    let totalParsedCount = 0;
+    let lastSectionCount = 0;
+
+    for (let absR = firstDataAbsRow; absR <= fullRange.e.r; absR += chunkHeight) {
+        if (jobId !== appState.importJobId) return;
+
+        const absEnd = Math.min(fullRange.e.r, absR + chunkHeight - 1);
+        const chunkMatrix = XLSX.utils.sheet_to_json(worksheet, {
+            header: 1,
+            defval: '',
+            range: { s: { r: absR, c: fullRange.s.c }, e: { r: absEnd, c: fullRange.e.c } }
+        });
+
+        let addedInBatch = 0;
+        chunkMatrix.forEach((rowCells) => {
+            const parsedRow = parseSpreadsheetSingleRow(rowCells, layout);
+            if (parsedRow) {
+                appState.rows.push(parsedRow);
+                totalParsedCount++;
+                addedInBatch++;
+            }
+        });
+
+        const doneRows = absEnd - firstDataAbsRow + 1;
+        const pct = 35 + Math.round((doneRows / totalExcelRows) * 63);
+
+        if (addedInBatch > 0) {
+            const { jointsList, jointCodes, clusters } = parseTableModel();
+            const groups = getGroupedTableRows(jointsList, jointCodes, clusters);
+            groups.forEach((g) => appState.collapsedGroups.add(g.code));
+            lastSectionCount = groups.length;
+
+            renderTableRows();
+            updateTitleBlockAndWatermark();
+            fitView();
+        }
+
+        updateImportProgressModal(
+            `Parsing & merender bertahap (${totalParsedCount} CCT)...`,
+            `Page ${lastSectionCount} Section · Baris ${doneRows}/${totalExcelRows}`,
+            pct
+        );
+        await yieldToMain(0);
+    }
+
+    if (jobId !== appState.importJobId) return;
+
+    if (totalParsedCount === 0) {
+        clearAllData(true);
+        hideImportProgressModal();
+        showToast(layout.jDwgIdx !== -1 ? 'TIDAK ADA BARIS DENGAN VALUE J-DWG / JOINT' : 'FORMAT KOLOM TIDAK SESUAI');
+        return;
+    }
+
+    updateImportProgressModal('Finalisasi schematic...', `Total ${lastSectionCount} Section · ${totalParsedCount} CCT`, 100);
+    collapseAllTableGroups(false);
+    updateTitleBlockAndWatermark();
+    fitView();
+    syncTableSearchHighlights();
+    syncTableSelectionHighlights();
+    saveWorkspaceToStorage();
+    await yieldToMain(40);
+    hideImportProgressModal();
+    showToast(`IMPORTED ${totalParsedCount} JOINT ROWS · ${lastSectionCount} SECTIONS${sheetLabel ? ` (${sheetLabel})` : ''}`);
+}
+
 function handleExcelUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
     const isCsvFile = /\.csv$/i.test(file.name || '');
     if (!isCsvFile && typeof XLSX === 'undefined') return;
 
+    const importedDwgName = extractBaseNameFromFilename(file.name);
     const jobId = ++appState.importJobId;
-    showToast('MEMBACA FILE TEMPLATE...');
+    showImportProgressModal('Membaca File Import', `Membuka ${file.name}...`, 'Page 0 / ?', 4);
 
     const reader = new FileReader();
     reader.onload = async function (e) {
         try {
-            showToast('MEMBACA FILE...');
+            updateImportProgressModal('Membaca data file...', 'Menyiapkan parser...', 10);
             await yieldToMain(10);
             if (jobId !== appState.importJobId) return;
 
-            let matrix = null;
-            let detectedSheetLabel = '';
             if (isCsvFile && typeof e.target.result === 'string') {
-                matrix = await parseCsvToMatrixChunked(e.target.result, jobId);
+                const matrix = await parseCsvToMatrixChunked(e.target.result, jobId, (pct) => {
+                    if (jobId !== appState.importJobId) return;
+                    updateImportProgressModal('Membaca struktur CSV...', 'Membaca baris...', 10 + Math.round(pct * 28));
+                });
+                if (!matrix || jobId !== appState.importJobId) return;
+                if (matrix.length === 0) {
+                    hideImportProgressModal();
+                    showToast('FILE CSV KOSONG');
+                    return;
+                }
+                if (importedDwgName) setDwgName(importedDwgName, false);
+                await parseAndStreamMatrixIncrementally(matrix, jobId, file.name);
             } else if (typeof XLSX !== 'undefined') {
+                updateImportProgressModal('Membuka workbook Excel...', 'Mendeteksi sheet JOINT / PPCS...', 20);
+                await yieldToMain(0);
+                if (jobId !== appState.importJobId) return;
+
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {
                     type: 'array',
@@ -1321,205 +2200,22 @@ function handleExcelUpload(event) {
                 });
                 const { sheetName, isAutoDetected } = selectWorkbookTargetSheet(workbook);
                 if (!sheetName) {
+                    hideImportProgressModal();
                     showToast('FILE EXCEL TIDAK MEMILIKI SHEET');
                     return;
                 }
-                if (isAutoDetected) {
-                    detectedSheetLabel = `Sheet: ${sheetName}`;
-                    showToast(`MENDETEKSI SHEET ${sheetName}...`);
-                }
+                const detectedSheetLabel = isAutoDetected ? `Sheet: ${sheetName}` : sheetName;
+                updateImportProgressModal(`Sheet terdeteksi: ${sheetName}`, 'Memulai parser bertahap...', 32);
                 await yieldToMain(0);
                 if (jobId !== appState.importJobId) return;
+
+                if (importedDwgName) setDwgName(importedDwgName, false);
                 const worksheet = workbook.Sheets[sheetName];
-                matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+                await readAndStreamWorksheetIncrementally(worksheet, detectedSheetLabel, jobId);
             }
-
-            if (jobId !== appState.importJobId) return;
-
-            if (!matrix || matrix.length === 0) {
-                showToast('FILE EXCEL / CSV KOSONG');
-                return;
-            }
-
-            // Find the table header row that contains FROM and TO columns
-            let headerRowIdx = -1;
-            let headerMap = {};
-            const searchLimit = Math.min(matrix.length, 60);
-
-            for (let r = 0; r < searchLimit; r++) {
-                const rowCells = matrix[r];
-                if (!Array.isArray(rowCells)) continue;
-
-                const tempMap = {};
-                rowCells.forEach((cell, cIdx) => {
-                    const norm = normalizeHeaderCell(cell);
-                    if (norm && tempMap[norm] === undefined) {
-                        tempMap[norm] = cIdx;
-                    }
-                });
-
-                if (tempMap['FROM'] !== undefined && tempMap['TO'] !== undefined) {
-                    headerRowIdx = r;
-                    headerMap = tempMap;
-                    break;
-                }
-            }
-
-            if (headerRowIdx === -1) {
-                showToast('HEADER KOLOM FROM & TO TIDAK DITEMUKAN');
-                return;
-            }
-
-            const findCol = (candidates) => {
-                for (const name of candidates) {
-                    if (headerMap[name] !== undefined) return headerMap[name];
-                }
-                return -1;
-            };
-
-            const fromIdx = headerMap['FROM'];
-            const toIdx = headerMap['TO'];
-            const jDwgIdx = findCol(['J-DWG', 'JDWG', 'J DWG', 'J_DWG']);
-            const termFIdx = findCol(['TERM-F', 'TERMF', 'TERM F', 'TERM_F']);
-            const termRIdx = findCol(['TERM-R', 'TERMR', 'TERM R', 'TERM_R']);
-            const legacyTermIdx = Object.keys(headerMap).find((k) => k.includes('TERMINAL'))
-                ? headerMap[Object.keys(headerMap).find((k) => k.includes('TERMINAL'))]
-                : -1;
-
-            const cctIdx = findCol(['CCT NO', 'CCT', 'CIRCUIT', 'NO CCT']);
-            const lenIdx = findCol(['C-LENGTH', 'LENGTH', 'C LENGTH', 'C_LENGTH']);
-            const wireIdx = findCol(['WIRE']);
-            const kindIdx = findCol(['KIND']);
-            const sizeIdx = findCol(['SIZE']);
-            const colorIdx = findCol(['WIRE COLOR', 'WIRE_COLOR', 'COLOR', 'WARNA']);
-            const tubeFIdx = findCol(['TUBE-F1', 'TUBE-F', 'TUBE F1']);
-            const tubeRIdx = findCol(['TUBE-R1', 'TUBE-R', 'TUBE R1']);
-            const noteFIdx = findCol(['NOTE-F', 'NOTE F']);
-            const noteRIdx = findCol(['NOTE-R', 'NOTE R']);
-
-            const isPPCSFormat = cctIdx !== -1 || wireIdx !== -1 || lenIdx !== -1;
-            const parsedRows = [];
-
-            for (let r = headerRowIdx + 1; r < matrix.length; r++) {
-                if ((r - headerRowIdx) % 120 === 0) {
-                    if (jobId !== appState.importJobId) return;
-                    await yieldToMain(0);
-                }
-
-                const rowCells = matrix[r];
-                if (!Array.isArray(rowCells)) continue;
-
-                const from = cleanCellStr(rowCells[fromIdx]).toUpperCase();
-                const to = cleanCellStr(rowCells[toIdx]).toUpperCase();
-                const jDwg = jDwgIdx !== -1 ? cleanCellStr(rowCells[jDwgIdx]).toUpperCase() : '';
-
-                // Filter strictly by J-Dwg when the J-Dwg column exists
-                if (jDwgIdx !== -1 && !jDwg) continue;
-                if (!from && !to) continue;
-
-                let termF = termFIdx !== -1 ? cleanCellStr(rowCells[termFIdx]) : '';
-                let termR = termRIdx !== -1 ? cleanCellStr(rowCells[termRIdx]) : '';
-                let wireColor = colorIdx !== -1 ? cleanCellStr(rowCells[colorIdx]) : '';
-                let bridgeSpec = '';
-
-                const swapTermSides = shouldSwapTerminalSides(from, to, termF, termR);
-                if (swapTermSides) {
-                    const tmpTerm = termF;
-                    termF = termR;
-                    termR = tmpTerm;
-                }
-
-                if (isPPCSFormat) {
-                    const cct = cctIdx !== -1 ? cleanCellStr(rowCells[cctIdx]) : '';
-                    const cLen = lenIdx !== -1 ? cleanCellStr(rowCells[lenIdx]) : '';
-                    const wire = wireIdx !== -1
-                        ? cleanCellStr(rowCells[wireIdx])
-                        : [
-                            kindIdx !== -1 ? cleanCellStr(rowCells[kindIdx]) : '',
-                            sizeIdx !== -1 ? cleanCellStr(rowCells[sizeIdx]) : '',
-                            wireColor
-                        ].filter(Boolean).join(' ');
-
-                    if (!wireColor && wire) {
-                        const wireTokens = wire.split(/\s+/).filter(Boolean);
-                        const lastToken = wireTokens[wireTokens.length - 1];
-                        if (lastToken && parseWireColorSpec(lastToken).matched) {
-                            wireColor = lastToken;
-                        }
-                    }
-
-                    let tubeF = tubeFIdx !== -1 ? cleanCellStr(rowCells[tubeFIdx]) : '';
-                    let tubeR = tubeRIdx !== -1 ? cleanCellStr(rowCells[tubeRIdx]) : '';
-                    let noteF = noteFIdx !== -1 ? cleanCellStr(rowCells[noteFIdx]) : '';
-                    let noteR = noteRIdx !== -1 ? cleanCellStr(rowCells[noteRIdx]) : '';
-
-                    if (swapTermSides) {
-                        const tmpTube = tubeF;
-                        tubeF = tubeR;
-                        tubeR = tmpTube;
-                        const tmpNote = noteF;
-                        noteF = noteR;
-                        noteR = tmpNote;
-                    }
-
-                    const cctLenLine = [cct, cLen].filter(Boolean).join(' ');
-                    const wireLines = [cctLenLine, wire].filter(Boolean);
-
-                    const fTokens = splitEndpointTokens(from);
-                    const tTokens = splitEndpointTokens(to);
-                    const fromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
-                    const toIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
-
-                    const fParts = [termF, tubeF, noteF].filter(Boolean);
-                    const rParts = [termR, tubeR, noteR].filter(Boolean);
-
-                    if (fromIsJoint && toIsJoint) {
-                        bridgeSpec = wireLines.join('\n');
-                    } else if (toIsJoint && !fromIsJoint) {
-                        fParts.push(...wireLines);
-                    } else if (fromIsJoint && !toIsJoint) {
-                        rParts.push(...wireLines);
-                    } else {
-                        fParts.push(...wireLines);
-                    }
-
-                    termF = fParts.join('\n');
-                    termR = rParts.join('\n');
-                } else if (termFIdx === -1 && termRIdx === -1 && legacyTermIdx !== -1) {
-                    const legacyVal = cleanCellStr(rowCells[legacyTermIdx]);
-                    const fTokens = splitEndpointTokens(from);
-                    const tTokens = splitEndpointTokens(to);
-                    const fromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
-                    const toIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
-                    if (fromIsJoint && !toIsJoint) {
-                        termR = legacyVal;
-                    } else {
-                        termF = legacyVal;
-                    }
-                }
-
-                parsedRows.push({
-                    id: generateId(),
-                    termF,
-                    from,
-                    to,
-                    termR,
-                    wireColor,
-                    bridgeSpec,
-                    jDwg
-                });
-            }
-
-            if (jobId !== appState.importJobId) return;
-
-            if (parsedRows.length === 0) {
-                showToast(jDwgIdx !== -1 ? 'TIDAK ADA BARIS DENGAN VALUE J-DWG' : 'FORMAT KOLOM TIDAK SESUAI');
-                return;
-            }
-
-            await streamImportedRowsProgressively(parsedRows, jobId, detectedSheetLabel);
         } catch (err) {
             console.error(err);
+            hideImportProgressModal();
             showToast('GAGAL MEMBACA FILE EXCEL / CSV');
         } finally {
             event.target.value = '';
@@ -1531,6 +2227,69 @@ function handleExcelUpload(event) {
     } else {
         reader.readAsArrayBuffer(file);
     }
+}
+
+async function handleTablePaste(event) {
+    const activeEl = document.activeElement;
+    if (activeEl && (activeEl.id === 'canvasFindInput' || activeEl.id === 'exportFilenameInput' || activeEl.id === 'dwgNameInput')) {
+        return;
+    }
+
+    const rawText = event.clipboardData?.getData('text/plain') || '';
+    if (!rawText || !rawText.includes('\t')) {
+        return;
+    }
+
+    const matrix = parseTsvToMatrix(rawText);
+    if (matrix.length === 0) return;
+
+    const result = await parseSpreadsheetMatrixToRows(matrix, { isClipboardPaste: true });
+    if (result.headerMissing || result.rows.length === 0) {
+        if (matrix.length >= 2 && matrix.some((r) => r.length >= 4)) {
+            event.preventDefault();
+            showToast('FORMAT PASTE EXCEL TIDAK DIKENALI (PASTIKAN ADA FROM & TO)');
+        }
+        return;
+    }
+
+    event.preventDefault();
+    const parsedRows = result.rows;
+    const isEffectivelyEmpty = appState.rows.length === 0 || appState.rows.every((r) =>
+        !String(r.from || '').trim() &&
+        !String(r.to || '').trim() &&
+        !String(r.termF || '').trim() &&
+        !String(r.termR || '').trim()
+    );
+
+    if (isEffectivelyEmpty && parsedRows.length > 100) {
+        const jobId = ++appState.importJobId;
+        showImportProgressModal('Memproses Paste Excel', 'Mengelompokkan section...', 'Menyiapkan...', 15);
+        await streamImportedRowsProgressively(parsedRows, jobId, `Paste ${result.formatLabel}`);
+        return;
+    }
+
+    if (isEffectivelyEmpty) {
+        appState.rows = parsedRows;
+        appState.selectedRowId = null;
+        appState.selectedSectionCode = null;
+        collapseAllTableGroups(false);
+        refreshUI();
+        fitView();
+        saveWorkspaceToStorage();
+    } else {
+        appState.rows.push(...parsedRows);
+        refreshUI();
+        saveWorkspaceToStorage();
+        const firstPasted = parsedRows[0];
+        if (firstPasted) {
+            const firstTr = document.querySelector(`#cctTableBody tr[data-row-id="${firstPasted.id}"]`);
+            const groupCode = firstTr?.dataset.groupCode || null;
+            selectRowFromTable(firstPasted.id, groupCode);
+            firstTr?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+
+    showToast(`PASTED ${parsedRows.length} BARIS (${result.formatLabel || 'EXCEL'})`);
 }
 
 // ==========================================
@@ -1554,7 +2313,7 @@ function refreshUI() {
 
 function autoResizeTextarea(el) {
     el.style.height = 'auto';
-    el.style.height = Math.max(30, el.scrollHeight) + 'px';
+    el.style.height = Math.max(28, el.scrollHeight) + 'px';
 }
 
 function naturalJointCompare(a, b) {
@@ -1643,7 +2402,7 @@ function createGroupHeaderRowEl(group, isCollapsed, animateIn = false) {
     headerTr.className = animateIn ? 'group-header-row is-streaming-in' : 'group-header-row';
     headerTr.dataset.groupCode = group.code;
     headerTr.innerHTML = `
-        <td colspan="7">
+        <td colspan="8">
             <div class="group-header-inner">
                 <div class="group-header-left">
                     <button type="button" class="btn-group-toggle" data-group-toggle="${escapeHtml(group.code)}" title="Expand / Collapse Section">
@@ -1675,6 +2434,7 @@ function createDataRowEl(row, idxInGroup, group, jointCodes, isLastRow, animateI
     if (animateIn) tr.classList.add('is-streaming-in');
 
     tr.innerHTML = `
+        <td class="td-row-num" title="Klik untuk highlight baris di canvas">${idxInGroup + 1}</td>
         <td>
             <div class="terminal-cell-inner">
                 <textarea
@@ -1693,7 +2453,7 @@ function createDataRowEl(row, idxInGroup, group, jointCodes, isLastRow, animateI
                 placeholder="${idxInGroup === 0 ? escapeHtml(group.code === 'UNASSIGNED' ? 'J1' : group.code) : '1'}"
                 class="from-input">
         </td>
-        <td class="td-center">
+        <td class="td-center td-action-cell">
             <button type="button" class="btn-row-icon btn-switch" title="Tukar From & To">
                 ${ICON_SWITCH_SVG}
             </button>
@@ -1721,7 +2481,7 @@ function createDataRowEl(row, idxInGroup, group, jointCodes, isLastRow, animateI
                     class="color-input">
             </div>
         </td>
-        <td class="td-center">
+        <td class="td-center td-action-cell">
             <button type="button" class="btn-row-icon btn-delete" title="Hapus">
                 ${ICON_DELETE_SVG}
             </button>
@@ -1760,9 +2520,37 @@ function renderTableRows() {
     textareasToResize.forEach(autoResizeTextarea);
 }
 
+function expandAllTableGroups(shouldSave = true) {
+    if (appState.collapsedGroups.size === 0) return;
+    appState.collapsedGroups.clear();
+    renderTableRows();
+    syncTableSearchHighlights();
+    syncTableSelectionHighlights(false);
+    if (shouldSave) saveWorkspaceToStorage();
+    showToast('SEMUA SECTION DIBUKA');
+}
+
+function collapseAllTableGroups(shouldSave = true) {
+    const { jointsList, jointCodes, clusters } = parseTableModel();
+    const groups = getGroupedTableRows(jointsList, jointCodes, clusters);
+    groups.forEach((g) => appState.collapsedGroups.add(g.code));
+    renderTableRows();
+    syncTableSearchHighlights();
+    syncTableSelectionHighlights(false);
+    if (shouldSave) saveWorkspaceToStorage();
+}
+
 // ==========================================
 // CANVAS SCHEMATIC ENGINE
 // ==========================================
+function syncZoomUI() {
+    const pct = Math.round(appState.zoom * 100);
+    const label = document.getElementById('zoomLevelLabel');
+    if (label) label.textContent = pct + '%';
+    const slider = document.getElementById('zoomSlider');
+    if (slider) slider.value = String(Math.min(250, Math.max(10, pct)));
+}
+
 function resizeCanvas() {
     const rect = canvasWrapper.getBoundingClientRect();
     const cssW = Math.max(1, Math.round(rect.width));
@@ -1777,8 +2565,14 @@ function resizeCanvas() {
 
 function changeZoom(delta) {
     appState.zoom = Math.min(2.5, Math.max(0.1, +(appState.zoom + delta).toFixed(2)));
-    const label = document.getElementById('zoomLevelLabel');
-    if (label) label.textContent = Math.round(appState.zoom * 100) + '%';
+    syncZoomUI();
+    renderDiagram();
+}
+
+function setZoomPercent(pct) {
+    const clampedPct = Math.min(250, Math.max(10, Number(pct) || 100));
+    appState.zoom = +(clampedPct / 100).toFixed(2);
+    syncZoomUI();
     renderDiagram();
 }
 
@@ -1786,8 +2580,7 @@ function resetView() {
     appState.zoom = 1.0;
     appState.panX = 0;
     appState.panY = 0;
-    const label = document.getElementById('zoomLevelLabel');
-    if (label) label.textContent = '100%';
+    syncZoomUI();
     renderDiagram();
 }
 
@@ -1826,8 +2619,7 @@ function fitView() {
     appState.panX = 0;
     appState.panY = 0;
 
-    const label = document.getElementById('zoomLevelLabel');
-    if (label) label.textContent = Math.round(appState.zoom * 100) + '%';
+    syncZoomUI();
     renderDiagram();
 }
 
@@ -2842,6 +3634,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         });
     });
 
+    const pal = getCanvasThemePalette();
     const bridgeRoutes = layout.bridgeRoutes || [];
 
     // 1. Bridges between joined Joint Centers (pre-routed non-overlapping adjacent & multi-hop highway lanes)
@@ -2858,7 +3651,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const lines = bridgeText.split('\n');
             ctx.save();
             ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-            ctx.fillStyle = '#0f172a';
+            ctx.fillStyle = pal.ink;
             ctx.textAlign = route.labelAlign || 'center';
             ctx.textBaseline = 'alphabetic';
             ctx.fillText(lines[0], midX, midY - 7);
@@ -2915,7 +3708,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
                 const badgeTopY = jY - 24 - badgeRadius;
 
                 ctx.beginPath();
-                ctx.strokeStyle = '#0f172a';
+                ctx.strokeStyle = pal.ink;
                 ctx.lineWidth = 1.6;
                 ctx.moveTo(centerX, topMidY);
                 ctx.lineTo(centerX, badgeTopY);
@@ -3119,6 +3912,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
                 sectionCode,
                 jointCode: jCode,
                 rowId: null,
+                centerRowId: joint.centerRowId || null,
                 x0: centerX - nodeHalfW,
                 y0: jY - 40,
                 x1: centerX + nodeHalfW,
@@ -3248,14 +4042,32 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
     }
 }
 
+function getRowSwapAnimState(rowId) {
+    if (!appState.activeSwapAnim || !rowId || appState.activeSwapAnim.rowId !== rowId) {
+        return null;
+    }
+    const elapsed = performance.now() - appState.activeSwapAnim.startTime;
+    const dur = Math.max(1, appState.activeSwapAnim.duration || 480);
+    const t = Math.min(1, Math.max(0, elapsed / dur));
+    const ease = 1 - Math.pow(1 - t, 3);
+    return {
+        active: true,
+        t,
+        ease,
+        pulse: Math.sin(t * Math.PI),
+        slideFactor: 1 - ease
+    };
+}
+
 function drawSearchMatchOverlays(matches, activeIndex) {
+    const pal = getCanvasThemePalette();
     matches.forEach((m, idx) => {
         const isActive = idx === activeIndex;
         const x = m.x - m.w / 2;
         const y = m.y - m.h / 2;
 
         ctx.save();
-        ctx.fillStyle = isActive ? 'rgba(251, 191, 36, 0.32)' : 'rgba(254, 240, 138, 0.25)';
+        ctx.fillStyle = isActive ? 'rgba(251, 191, 36, 0.34)' : 'rgba(254, 240, 138, 0.25)';
         ctx.fillRect(x, y, m.w, m.h);
 
         ctx.strokeStyle = isActive ? '#d97706' : '#f59e0b';
@@ -3265,10 +4077,10 @@ function drawSearchMatchOverlays(matches, activeIndex) {
         ctx.setLineDash([]);
 
         if (isActive) {
-            ctx.fillStyle = '#0f172a';
+            ctx.fillStyle = pal.tagBg;
             ctx.fillRect(x, y - 16, 46, 15);
             ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-            ctx.fillStyle = '#fbbf24';
+            ctx.fillStyle = pal.tagText;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(`#${idx + 1}`, x + 23, y - 8.5);
@@ -3279,26 +4091,53 @@ function drawSearchMatchOverlays(matches, activeIndex) {
 
 function drawCanvasSelectionOverlay(positioned, hitTargets) {
     if (!appState.selectedRowId && !appState.selectedSectionCode) return;
+    const pal = getCanvasThemePalette();
+    const swapAnim = getRowSwapAnimState(appState.selectedRowId);
 
     ctx.save();
     if (appState.selectedRowId) {
-        const selectedHits = hitTargets.filter((h) => h.type === 'cct' && h.rowId === appState.selectedRowId);
-        selectedHits.forEach((h) => {
-            ctx.fillStyle = 'rgba(0, 122, 255, 0.14)';
-            ctx.fillRect(h.x0 - 4, h.y0 - 2, (h.x1 - h.x0) + 8, (h.y1 - h.y0) + 4);
-            ctx.strokeStyle = '#007aff';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(h.x0 - 4, h.y0 - 2, (h.x1 - h.x0) + 8, (h.y1 - h.y0) + 4);
-        });
+        const selectedHits = hitTargets.filter((h) =>
+            (h.type === 'cct' && h.rowId === appState.selectedRowId) ||
+            (h.centerRowId && h.centerRowId === appState.selectedRowId)
+        );
+        if (selectedHits.length > 0) {
+            selectedHits.forEach((h) => {
+                const padExtra = swapAnim ? swapAnim.pulse * 7 : 0;
+                const rx = h.x0 - 5 - padExtra;
+                const ry = h.y0 - 3 - padExtra * 0.5;
+                const rw = (h.x1 - h.x0) + 10 + padExtra * 2;
+                const rh = (h.y1 - h.y0) + 6 + padExtra;
+                ctx.fillStyle = pal.accentSoft;
+                ctx.fillRect(rx, ry, rw, rh);
+                ctx.strokeStyle = pal.accentHalo;
+                ctx.lineWidth = swapAnim ? 6 + swapAnim.pulse * 4 : 5;
+                ctx.strokeRect(rx, ry, rw, rh);
+                ctx.strokeStyle = pal.accent;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(rx, ry, rw, rh);
+            });
+        } else if (appState.selectedSectionCode) {
+            const secLayout = positioned.find((p) => {
+                const code = p.comp.sectionLabel || p.comp.map((j) => j.code).join(',');
+                return code === appState.selectedSectionCode;
+            });
+            if (secLayout) {
+                ctx.fillStyle = pal.accentSoft;
+                ctx.fillRect(secLayout.boxX, secLayout.boxY, secLayout.boxW, secLayout.boxH);
+                ctx.strokeStyle = pal.accent;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(secLayout.boxX - 2, secLayout.boxY - 2, secLayout.boxW + 4, secLayout.boxH + 4);
+            }
+        }
     } else if (appState.selectedSectionCode) {
         const secLayout = positioned.find((p) => {
             const code = p.comp.sectionLabel || p.comp.map((j) => j.code).join(',');
             return code === appState.selectedSectionCode;
         });
         if (secLayout) {
-            ctx.fillStyle = 'rgba(0, 122, 255, 0.05)';
+            ctx.fillStyle = pal.accentSoft;
             ctx.fillRect(secLayout.boxX, secLayout.boxY, secLayout.boxW, secLayout.boxH);
-            ctx.strokeStyle = '#007aff';
+            ctx.strokeStyle = pal.accent;
             ctx.lineWidth = 2.5;
             ctx.strokeRect(secLayout.boxX - 2, secLayout.boxY - 2, secLayout.boxW + 4, secLayout.boxH + 4);
         }
@@ -3315,16 +4154,17 @@ function renderDiagram(isExport = false) {
 
     // Measure and compute layout BEFORE applying zoom transform so text metrics stay 100% zoom-invariant
     const { positioned } = jointsList.length > 0 ? buildClusterGridLayout(clusters) : { positioned: [] };
+    const pal = getCanvasThemePalette();
 
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Background
-    ctx.fillStyle = '#ffffff';
+    // Background (live canvas theme, or white when forceWhiteCanvas is active)
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle CAD Grid
-    const showGrid = !isExport && document.getElementById('toggleGridCheckbox')?.checked;
+    // Subtle CAD / Cutting Mat / Blueprint Grid
+    const showGrid = !isExport && appState.showGrid;
     if (showGrid) {
         drawGrid(width, height);
     }
@@ -3380,10 +4220,11 @@ function renderDiagram(isExport = false) {
 
 function drawDoubleLineBox(x, y, w, h, titleLabel) {
     const gap = 5;
+    const pal = getCanvasThemePalette();
 
     ctx.save();
     // Outer solid border
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = pal.boxBorder;
     ctx.lineWidth = 1.8;
     ctx.strokeRect(x, y, w, h);
 
@@ -3398,10 +4239,10 @@ function drawDoubleLineBox(x, y, w, h, titleLabel) {
         const tagW = textW + 16;
         const tagH = 19;
 
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = pal.tagBg;
         ctx.fillRect(x + gap, y + gap, tagW, tagH);
 
-        ctx.fillStyle = '#fbbf24';
+        ctx.fillStyle = pal.tagText;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(titleLabel, x + gap + 8, y + gap + tagH / 2 + 0.5);
@@ -3415,6 +4256,7 @@ function drawDoubleLineBox(x, y, w, h, titleLabel) {
  * When isPrimaryOnCenter is true, the Joint Center rectangle sits directly on the splice cut.
  */
 function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, jointBoxW = 56) {
+    const pal = getCanvasThemePalette();
     const { leftSpan, rightSpan, leftLen, rightLen } = getMidStripVisualSpans(row);
     const { leftDisplayLines, rightDisplayLines } = parseMidStripLengths(row);
     const leftEndX = jointX - leftSpan;
@@ -3431,7 +4273,7 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
         const cutOffset = halfBoxW + 5;
         ctx.beginPath();
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = '#0369a1';
+        ctx.strokeStyle = pal.crossInk;
         ctx.moveTo(jointX - cutOffset, branchY - 6);
         ctx.lineTo(jointX - cutOffset, branchY + 6);
         ctx.moveTo(jointX + cutOffset, branchY - 6);
@@ -3440,7 +4282,7 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
     } else {
         ctx.beginPath();
         ctx.lineWidth = 1.4;
-        ctx.strokeStyle = '#0369a1';
+        ctx.strokeStyle = pal.crossInk;
         ctx.moveTo(jointX - 12, branchY - 5);
         ctx.lineTo(jointX - 12, branchY + 5);
         ctx.moveTo(jointX + 12, branchY - 5);
@@ -3449,7 +4291,7 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
 
         ctx.beginPath();
         ctx.arc(jointX, branchY, 4.2, 0, Math.PI * 2);
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = pal.ink;
         ctx.fill();
     }
 
@@ -3463,7 +4305,7 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
             : (jointX + rightEndX) / 2;
 
         ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#0369a1';
+        ctx.fillStyle = pal.crossInk;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillText(`L=${leftLen}`, leftMidX, branchY + 7);
@@ -3490,13 +4332,13 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
 
     ctx.save();
     ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = '#0369a1';
+    ctx.fillStyle = pal.crossInk;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText('[MID-STRIP]', leftTextX, leftStartY);
 
     ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = pal.ink;
     leftDisplayLines.forEach((line, i) => {
         ctx.fillText(line, leftTextX, leftStartY + (i + 1) * 14);
     });
@@ -3515,13 +4357,21 @@ function drawMiddleStripBranch(jointX, branchY, row, isPrimaryOnCenter = true, j
 }
 
 function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
-    const kneeX = jointEdgeX - 65;
-    const endX = kneeX - 95;
+    const pal = getCanvasThemePalette();
+    const anim = getRowSwapAnimState(row?.id);
+    const slideShift = anim ? Math.round(anim.slideFactor * 88) : 0;
+    const kneeX = jointEdgeX - 65 + Math.round(slideShift * 0.45);
+    const endX = jointEdgeX - 160 + slideShift;
     const wirePts = Math.abs(branchY - jointY) < 0.5
         ? [[jointEdgeX, jointY], [endX, jointY]]
         : [[jointEdgeX, jointY], [kneeX, branchY], [endX, branchY]];
 
-    drawColoredWirePath(wirePts, row.wireColor, 2.2);
+    ctx.save();
+    if (anim) {
+        ctx.globalAlpha = 0.45 + 0.55 * anim.ease;
+    }
+
+    drawColoredWirePath(wirePts, row.wireColor, anim ? 2.8 : 2.2);
 
     const pointLabel = (row.from && (!jointCodes.has(row.from) || row.isCrossSection)) ? row.from : '';
     if (pointLabel) {
@@ -3543,20 +4393,29 @@ function drawLeftBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
             ctx.font = isCrossHeader
                 ? '700 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'
                 : '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-            ctx.fillStyle = isCrossHeader ? '#0369a1' : '#0f172a';
+            ctx.fillStyle = isCrossHeader ? pal.crossInk : pal.ink;
             ctx.fillText(line, textX, startTextY + i * 15);
         });
     }
+    ctx.restore();
 }
 
 function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
-    const kneeX = jointEdgeX + 65;
-    const endX = kneeX + 95;
+    const pal = getCanvasThemePalette();
+    const anim = getRowSwapAnimState(row?.id);
+    const slideShift = anim ? Math.round(anim.slideFactor * 88) : 0;
+    const kneeX = jointEdgeX + 65 - Math.round(slideShift * 0.45);
+    const endX = jointEdgeX + 160 - slideShift;
     const wirePts = Math.abs(branchY - jointY) < 0.5
         ? [[jointEdgeX, jointY], [endX, jointY]]
         : [[jointEdgeX, jointY], [kneeX, branchY], [endX, branchY]];
 
-    drawColoredWirePath(wirePts, row.wireColor, 2.2);
+    ctx.save();
+    if (anim) {
+        ctx.globalAlpha = 0.45 + 0.55 * anim.ease;
+    }
+
+    drawColoredWirePath(wirePts, row.wireColor, anim ? 2.8 : 2.2);
 
     const pointLabel = (row.to && (!jointCodes.has(row.to) || row.isCrossSection)) ? row.to : '';
     if (pointLabel) {
@@ -3578,13 +4437,15 @@ function drawRightBranch(jointEdgeX, jointY, branchY, row, jointCodes) {
             ctx.font = isCrossHeader
                 ? '700 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif'
                 : '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-            ctx.fillStyle = isCrossHeader ? '#0369a1' : '#0f172a';
+            ctx.fillStyle = isCrossHeader ? pal.crossInk : pal.ink;
             ctx.fillText(line, textX, startTextY + i * 15);
         });
     }
+    ctx.restore();
 }
 
 function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') {
+    const pal = getCanvasThemePalette();
     const geom = buildSelfLoopPoints(jointEdgeX, jointY, loopY, side);
     drawColoredWirePath(geom.pts, loopRow.wireColor, 2.2);
 
@@ -3598,7 +4459,7 @@ function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') 
     ctx.lineTo(retMidX - backDir * 3.5, retY - 4);
     ctx.lineTo(retMidX - backDir * 3.5, retY + 4);
     ctx.closePath();
-    ctx.fillStyle = '#7c3aed';
+    ctx.fillStyle = pal.loopInk;
     ctx.fill();
 
     // Spec text with compact [LOOP] tag outside the U-turn
@@ -3612,11 +4473,11 @@ function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') 
     ctx.textAlign = side === 'left' ? 'right' : 'left';
     ctx.textBaseline = 'middle';
     ctx.font = '700 9px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = '#7c3aed';
+    ctx.fillStyle = pal.loopInk;
     ctx.fillText('[LOOP]', textX, startY);
 
     ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = pal.ink;
     specLines.forEach((line, i) => {
         ctx.fillText(line, textX, startY + (i + 1) * 14);
     });
@@ -3626,29 +4487,31 @@ function drawSelfLoopBranch(jointEdgeX, jointY, loopY, loopRow, side = 'right') 
 }
 
 function drawPointCircle(x, y, label) {
+    const pal = getCanvasThemePalette();
     const radius = label.length > 2 ? 12 : 10;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = pal.nodeFill;
     ctx.fill();
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = pal.boxBorder;
     ctx.stroke();
 
     ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = pal.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, x, y + 0.5);
 }
 
 function drawGrid(width, height) {
+    const pal = getCanvasThemePalette();
     const minorStep = 20;
     const majorStep = 100;
 
     ctx.save();
     // Minor Grid
-    ctx.strokeStyle = '#f1f5f9';
+    ctx.strokeStyle = pal.gridMinor;
     ctx.lineWidth = 1;
     for (let x = 0.5; x <= width; x += minorStep) {
         ctx.beginPath();
@@ -3664,7 +4527,7 @@ function drawGrid(width, height) {
     }
 
     // Major Grid
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = pal.gridMajor;
     ctx.lineWidth = 1;
     for (let x = 0.5; x <= width; x += majorStep) {
         ctx.beginPath();
@@ -3678,10 +4541,27 @@ function drawGrid(width, height) {
         ctx.lineTo(width, y);
         ctx.stroke();
     }
+
+    // Cutting Mat / Blueprint crosshair ticks at major intersections
+    if (pal.gridTick) {
+        ctx.strokeStyle = pal.gridTick;
+        ctx.lineWidth = 1.2;
+        for (let x = 0.5; x <= width; x += majorStep) {
+            for (let y = 0.5; y <= height; y += majorStep) {
+                ctx.beginPath();
+                ctx.moveTo(x - 4, y);
+                ctx.lineTo(x + 4, y);
+                ctx.moveTo(x, y - 4);
+                ctx.lineTo(x, y + 4);
+                ctx.stroke();
+            }
+        }
+    }
     ctx.restore();
 }
 
 function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes) {
+    const pal = getCanvasThemePalette();
     drawColoredWirePath([[endX, branchY], [kneeX, branchY]], row.wireColor, 2.2);
     targets.forEach((t) => {
         drawColoredWirePath([[kneeX, branchY], [t.x, t.y]], row.wireColor, 2.2);
@@ -3700,7 +4580,7 @@ function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes) {
         const startTextY = branchY - totalHeight / 2 + 7;
 
         ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = pal.ink;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
 
@@ -3711,6 +4591,7 @@ function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes) {
 }
 
 function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes) {
+    const pal = getCanvasThemePalette();
     drawColoredWirePath([[kneeX, branchY], [endX, branchY]], row.wireColor, 2.2);
     sources.forEach((s) => {
         drawColoredWirePath([[s.x, s.y], [kneeX, branchY]], row.wireColor, 2.2);
@@ -3729,7 +4610,7 @@ function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes) {
         const startTextY = branchY - totalHeight / 2 + 7;
 
         ctx.font = '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = pal.ink;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
 
@@ -3740,6 +4621,7 @@ function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes) {
 }
 
 function drawJointNode(x, y, joint, customBoxW) {
+    const pal = getCanvasThemePalette();
     const boxW = customBoxW || getJointBoxWidth(joint);
     const boxH = 22;
 
@@ -3750,27 +4632,27 @@ function drawJointNode(x, y, joint, customBoxW) {
     const radius = joint.code.length > 2 ? 13 : 11;
     ctx.beginPath();
     ctx.arc(x, circleY, radius, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = pal.nodeFill;
     ctx.fill();
     ctx.lineWidth = 1.6;
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = pal.boxBorder;
     ctx.stroke();
 
     ctx.font = '700 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = pal.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(joint.code, x, circleY + 0.5);
 
     // Joint Terminal Rectangle Box (e.g., B-14, B1, 553800)
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = pal.nodeFill;
     ctx.fillRect(x - boxW / 2, y - boxH / 2, boxW, boxH);
     ctx.lineWidth = 2.2;
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = pal.boxBorder;
     ctx.strokeRect(x - boxW / 2, y - boxH / 2, boxW, boxH);
 
     ctx.font = '700 11px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = pal.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(joint.terminal || 'B1', x, y + 0.5);
@@ -3779,7 +4661,7 @@ function drawJointNode(x, y, joint, customBoxW) {
     if (joint.spec) {
         const specLines = joint.spec.split('\n');
         ctx.font = '500 9.5px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = pal.mutedInk;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         specLines.forEach((line, idx) => {
@@ -3938,6 +4820,72 @@ function handleCanvasClick(clientX, clientY) {
     selectFromCanvasHit(hit);
 }
 
+function ensureWorldPointVisibleOnCanvas(worldX, worldY) {
+    if (!canvasWrapper) return false;
+    const rect = canvasWrapper.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+
+    const sx = Math.round(rect.width / 2 + appState.panX) + worldX * appState.zoom;
+    const sy = Math.round(rect.height / 2 + appState.panY) + worldY * appState.zoom;
+    const margin = 64;
+    const isVisible = sx >= margin && sx <= rect.width - margin && sy >= margin && sy <= rect.height - margin;
+
+    if (!isVisible) {
+        if (appState.zoom < 0.45) {
+            appState.zoom = 0.75;
+            syncZoomUI();
+        }
+        appState.panX = -worldX * appState.zoom;
+        appState.panY = -worldY * appState.zoom;
+        return true;
+    }
+    return false;
+}
+
+function selectRowFromTable(rowId, groupCode = null) {
+    if (!rowId) return;
+    appState.selectedRowId = rowId;
+    appState.selectedSectionCode = groupCode || null;
+    syncTableSelectionHighlights(false);
+    renderDiagram();
+
+    const hits = (appState.hitTargets || []).filter((h) =>
+        (h.type === 'cct' && h.rowId === rowId) ||
+        (h.centerRowId && h.centerRowId === rowId)
+    );
+    if (hits.length > 0) {
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        hits.forEach((h) => {
+            if (h.x0 < minX) minX = h.x0;
+            if (h.x1 > maxX) maxX = h.x1;
+            if (h.y0 < minY) minY = h.y0;
+            if (h.y1 > maxY) maxY = h.y1;
+        });
+        if (ensureWorldPointVisibleOnCanvas((minX + maxX) / 2, (minY + maxY) / 2)) {
+            renderDiagram();
+        }
+    }
+}
+
+function selectSectionFromTable(groupCode) {
+    if (!groupCode) return;
+    appState.selectedRowId = null;
+    appState.selectedSectionCode = groupCode;
+    syncTableSelectionHighlights(false);
+    renderDiagram();
+
+    const secHit = (appState.hitTargets || []).find((h) => h.sectionCode === groupCode && h.boxBounds);
+    if (secHit?.boxBounds) {
+        const { x, y, w, h } = secHit.boxBounds;
+        if (ensureWorldPointVisibleOnCanvas(x + w / 2, y + h / 2)) {
+            renderDiagram();
+        }
+    }
+}
+
 function focusMatchByIndex(idx) {
     if (appState.findMatches.length === 0) {
         syncTableSearchHighlights();
@@ -3951,8 +4899,7 @@ function focusMatchByIndex(idx) {
     appState.panX = -match.x * appState.zoom;
     appState.panY = -match.y * appState.zoom;
 
-    const zoomLabel = document.getElementById('zoomLevelLabel');
-    if (zoomLabel) zoomLabel.textContent = Math.round(appState.zoom * 100) + '%';
+    syncZoomUI();
 
     if (match.jointCode && appState.collapsedGroups.has(match.jointCode)) {
         appState.collapsedGroups.delete(match.jointCode);
@@ -3992,8 +4939,7 @@ function locateJointOnCanvas(jCode) {
             appState.zoom = Math.max(appState.zoom, 0.85);
             appState.panX = -worldX * appState.zoom;
             appState.panY = -worldY * appState.zoom;
-            const zoomLabel = document.getElementById('zoomLevelLabel');
-            if (zoomLabel) zoomLabel.textContent = Math.round(appState.zoom * 100) + '%';
+            syncZoomUI();
             renderDiagram();
             showToast(`FOKUS KE SECTION ${jCode}`);
             return;
@@ -4021,7 +4967,9 @@ function renderSingleClusterOffscreenCanvas(cluster, jointCodes, pageNum, totalP
     const offCtx = offCanvas.getContext('2d');
 
     const prevCtx = ctx;
+    const prevForceWhite = appState.forceWhiteCanvas;
     ctx = offCtx;
+    appState.forceWhiteCanvas = true;
     try {
         ctx.save();
         ctx.scale(dpr, dpr);
@@ -4044,6 +4992,7 @@ function renderSingleClusterOffscreenCanvas(cluster, jointCodes, pageNum, totalP
 
         ctx.restore();
     } finally {
+        appState.forceWhiteCanvas = prevForceWhite;
         ctx = prevCtx;
     }
 
@@ -4673,7 +5622,28 @@ async function buildNativeDrawingXlsxZip(clusters, jointCodes, onProgress = null
     return zip;
 }
 
-function sanitizeFilenameBase(rawName, ext, fallbackBase) {
+function extractBaseNameFromFilename(fileName) {
+    return String(fileName || '')
+        .replace(/\.(xlsx|xls|csv)$/i, '')
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function setDwgName(name, shouldSave = true) {
+    const cleaned = sanitizeFilenameBase(name, '', '');
+    appState.dwgName = cleaned;
+    appState.lastExportBaseName = cleaned;
+    const dwgInput = document.getElementById('dwgNameInput');
+    if (dwgInput && document.activeElement !== dwgInput) {
+        dwgInput.value = cleaned;
+    }
+    if (shouldSave) {
+        scheduleSaveWorkspace();
+    }
+}
+
+function sanitizeFilenameBase(rawName, ext, fallbackBase = '') {
     let cleaned = String(rawName || '').trim();
     if (ext) {
         const extEsc = ext.replace('.', '\\.');
@@ -4683,40 +5653,63 @@ function sanitizeFilenameBase(rawName, ext, fallbackBase) {
     return cleaned || fallbackBase;
 }
 
-function promptExportFilename({ title, subtitle, defaultBaseName, ext }) {
+function promptExportFilename({ title, subtitle, ext }) {
     const backdrop = document.getElementById('exportModalBackdrop');
     const titleEl = document.getElementById('exportModalTitle');
     const subtitleEl = document.getElementById('exportModalSubtitle');
+    const fieldEl = document.getElementById('exportFilenameField');
     const inputEl = document.getElementById('exportFilenameInput');
+    const errorEl = document.getElementById('exportFilenameError');
     const extEl = document.getElementById('exportFilenameExt');
     const btnCancel = document.getElementById('btnCancelExportModal');
     const btnConfirm = document.getElementById('btnConfirmExportModal');
 
-    const initialBase = appState.lastExportBaseName || defaultBaseName;
+    const initialBase = (appState.dwgName || appState.lastExportBaseName || '').trim();
 
     if (!backdrop || !inputEl || !btnCancel || !btnConfirm) {
+        if (!initialBase) {
+            showToast('NAMA DWG WAJIB DIISI SEBELUM SAVE');
+            return Promise.resolve(null);
+        }
         return Promise.resolve(`${initialBase}${ext}`);
     }
 
     return new Promise((resolve) => {
         if (titleEl) titleEl.textContent = title || 'Simpan File Export';
-        if (subtitleEl) subtitleEl.textContent = subtitle || 'Tentukan nama file sebelum mengunduh';
+        if (subtitleEl) subtitleEl.textContent = subtitle || 'Isi atau ubah nama DWG sebelum menyimpan';
         if (extEl) extEl.textContent = ext || '';
         inputEl.value = initialBase;
+        fieldEl?.classList.remove('is-invalid');
+        errorEl?.classList.add('hidden');
 
         backdrop.classList.remove('hidden');
 
+        const clearError = () => {
+            fieldEl?.classList.remove('is-invalid');
+            errorEl?.classList.add('hidden');
+        };
+
         const cleanup = () => {
             backdrop.classList.add('hidden');
+            clearError();
             btnConfirm.removeEventListener('click', onConfirm);
             btnCancel.removeEventListener('click', onCancel);
             backdrop.removeEventListener('click', onBackdrop);
             inputEl.removeEventListener('keydown', onKeydown);
+            inputEl.removeEventListener('input', clearError);
         };
 
         const onConfirm = () => {
-            const finalBase = sanitizeFilenameBase(inputEl.value, ext, defaultBaseName);
-            appState.lastExportBaseName = finalBase;
+            const finalBase = sanitizeFilenameBase(inputEl.value, ext, '');
+            if (!finalBase) {
+                fieldEl?.classList.add('is-invalid');
+                errorEl?.classList.remove('hidden');
+                inputEl.focus();
+                showToast('NAMA DWG WAJIB DIISI SEBELUM SAVE');
+                return;
+            }
+            setDwgName(finalBase, false);
+            saveWorkspaceToStorage();
             cleanup();
             resolve(`${finalBase}${ext}`);
         };
@@ -4744,6 +5737,7 @@ function promptExportFilename({ title, subtitle, defaultBaseName, ext }) {
         btnCancel.addEventListener('click', onCancel);
         backdrop.addEventListener('click', onBackdrop);
         inputEl.addEventListener('keydown', onKeydown);
+        inputEl.addEventListener('input', clearError);
 
         requestAnimationFrame(() => {
             inputEl.focus();
@@ -4994,34 +5988,145 @@ async function exportCanvasPNG() {
     showToast(`EXPORTED ${filename}`);
 }
 
+let saveWorkspaceTimer = null;
+
+function saveWorkspaceToStorage() {
+    try {
+        const payload = {
+            version: 1,
+            dwgName: appState.dwgName || '',
+            rows: appState.rows,
+            theme: appState.theme,
+            sectionMode: appState.sectionMode,
+            bridgeAlign: appState.bridgeAlign,
+            showGrid: appState.showGrid,
+            collapsedGroups: Array.from(appState.collapsedGroups)
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch (err) {
+        console.warn('Gagal menyimpan workspace ke localStorage:', err);
+    }
+}
+
+function scheduleSaveWorkspace() {
+    clearTimeout(saveWorkspaceTimer);
+    saveWorkspaceTimer = setTimeout(() => {
+        saveWorkspaceToStorage();
+    }, 280);
+}
+
+function applyThemeToDocument(themeId) {
+    const valid = ['white', 'black', 'green', 'blueprint'];
+    const nextTheme = valid.includes(themeId) ? themeId : 'white';
+    appState.theme = nextTheme;
+    if (nextTheme === 'white') {
+        document.documentElement.removeAttribute('data-theme');
+    } else {
+        document.documentElement.setAttribute('data-theme', nextTheme);
+    }
+    const sel = document.getElementById('themeSelect');
+    if (sel) sel.value = nextTheme;
+}
+
+function setAppTheme(themeId, shouldSave = true) {
+    applyThemeToDocument(themeId);
+    // Refresh color swatches in table so dark/colored canvas wire overrides reflect in swatches too
+    document.querySelectorAll('#cctTableBody tr[data-row-id]').forEach((tr) => {
+        const swatch = tr.querySelector('.color-swatch');
+        const input = tr.querySelector('.color-input');
+        if (swatch && input) {
+            swatch.style.background = getWireSwatchCss(input.value);
+        }
+    });
+    renderDiagram();
+    if (shouldSave) saveWorkspaceToStorage();
+    const labels = {
+        white: 'TEMA WHITE CAD',
+        black: 'TEMA BLACK CAD',
+        green: 'TEMA CUTTING MAT',
+        blueprint: 'TEMA BLUEPRINT'
+    };
+    showToast(labels[appState.theme] || 'TEMA DIPERBARUI');
+}
+
+function restoreWorkspaceFromStorage() {
+    let saved = null;
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) saved = JSON.parse(raw);
+    } catch (err) {
+        console.warn('Gagal membaca localStorage:', err);
+    }
+
+    if (!saved || typeof saved !== 'object') {
+        applyThemeToDocument('white');
+        setDwgName('', false);
+        syncSectionModeUI();
+        syncBridgeAlignUI();
+        clearAllData(true);
+        return;
+    }
+
+    applyThemeToDocument(saved.theme || 'white');
+    setDwgName(saved.dwgName || '', false);
+    appState.sectionMode = saved.sectionMode === 'split-all' ? 'split-all' : 'merge';
+    appState.bridgeAlign = ['top', 'middle', 'bottom'].includes(saved.bridgeAlign) ? saved.bridgeAlign : 'top';
+    appState.showGrid = saved.showGrid !== false;
+
+    const gridCb = document.getElementById('toggleGridCheckbox');
+    if (gridCb) gridCb.checked = appState.showGrid;
+    syncSectionModeUI();
+    syncBridgeAlignUI();
+
+    if (Array.isArray(saved.rows) && saved.rows.length > 0) {
+        appState.rows = saved.rows.map((r) => ({
+            id: r.id || generateId(),
+            termF: String(r.termF ?? ''),
+            from: String(r.from ?? ''),
+            to: String(r.to ?? ''),
+            termR: String(r.termR ?? ''),
+            wireColor: String(r.wireColor ?? ''),
+            jDwg: r.jDwg ? String(r.jDwg) : ''
+        }));
+
+        if (Array.isArray(saved.collapsedGroups)) {
+            appState.collapsedGroups = new Set(saved.collapsedGroups);
+        } else {
+            collapseAllTableGroups(false);
+        }
+
+        refreshUI();
+        fitView();
+    } else {
+        clearAllData(true);
+    }
+}
+
 function syncSectionModeUI() {
-    const mode = appState.sectionMode || 'merge';
-    document.getElementById('btnModeMerge')?.classList.toggle('is-active', mode === 'merge');
-    document.getElementById('btnModeSplitComma')?.classList.toggle('is-active', mode === 'split-comma');
-    document.getElementById('btnModeSplitAll')?.classList.toggle('is-active', mode === 'split-all');
+    const mode = appState.sectionMode === 'split-all' ? 'split-all' : 'merge';
+    const sel = document.getElementById('sectionModeSelect');
+    if (sel) sel.value = mode;
 }
 
 function setSectionMode(mode) {
-    const validModes = ['merge', 'split-comma', 'split-all'];
-    const nextMode = validModes.includes(mode) ? mode : 'merge';
+    const nextMode = mode === 'split-all' ? 'split-all' : 'merge';
     if (appState.sectionMode === nextMode) return;
     appState.sectionMode = nextMode;
     syncSectionModeUI();
     refreshUI();
     fitView();
-    const toastLabels = {
-        merge: 'MODE GABUNG: KOMA & JEMBATAN J-J DIGABUNG',
-        'split-comma': 'MODE PISAH (,): JOINT KOMA DIPISAH PER SECTION',
-        'split-all': 'MODE PISAH J-J: SEMUA SECTION TERPISAH (TO/FROM Jx)'
-    };
-    showToast(toastLabels[nextMode]);
+    saveWorkspaceToStorage();
+    showToast(
+        nextMode === 'split-all'
+            ? 'MODE PISAH J-J: SECTION TERPISAH (TO/FROM Jx)'
+            : 'MODE GABUNG: KOMA & JEMBATAN J-J DIGABUNG'
+    );
 }
 
 function syncBridgeAlignUI() {
-    const align = appState.bridgeAlign || 'top';
-    document.getElementById('btnBridgeTop')?.classList.toggle('is-active', align === 'top');
-    document.getElementById('btnBridgeMid')?.classList.toggle('is-active', align === 'middle');
-    document.getElementById('btnBridgeBot')?.classList.toggle('is-active', align === 'bottom');
+    const align = ['top', 'middle', 'bottom'].includes(appState.bridgeAlign) ? appState.bridgeAlign : 'top';
+    const sel = document.getElementById('bridgeAlignSelect');
+    if (sel) sel.value = align;
 }
 
 function setBridgeAlign(align) {
@@ -5032,6 +6137,7 @@ function setBridgeAlign(align) {
     syncBridgeAlignUI();
     renderDiagram();
     fitView();
+    saveWorkspaceToStorage();
     const toastLabels = {
         top: 'BRIDGE ATAS: J1 KIRI BAWAH → J2 KANAN ATAS',
         middle: 'BRIDGE TENGAH: SEJAJAR HORIZONTAL',
@@ -5044,36 +6150,142 @@ function setBridgeAlign(align) {
 // EVENT BINDING & INITIALIZATION
 // ==========================================
 function bindEvents() {
+    const dwgNameInput = document.getElementById('dwgNameInput');
+    dwgNameInput?.addEventListener('input', (e) => {
+        setDwgName(e.target.value, true);
+    });
+    dwgNameInput?.addEventListener('change', (e) => {
+        const cleaned = sanitizeFilenameBase(e.target.value, '', '');
+        e.target.value = cleaned;
+        setDwgName(cleaned, true);
+    });
+    dwgNameInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            dwgNameInput.blur();
+        }
+    });
+
     document.getElementById('btnTemplateXls')?.addEventListener('click', downloadExcelTemplate);
     document.getElementById('btnImportXls')?.addEventListener('click', () => {
         document.getElementById('excelFileInput')?.click();
     });
     document.getElementById('excelFileInput')?.addEventListener('change', handleExcelUpload);
     document.getElementById('btnLoadSample')?.addEventListener('click', loadSampleDiagram);
-    document.getElementById('btnClearAll')?.addEventListener('click', clearAllData);
-    document.getElementById('btnExportXlsx')?.addEventListener('click', exportExcelPerSection);
-    document.getElementById('btnExportPdf')?.addEventListener('click', exportPdfPerSection);
-    document.getElementById('btnExportZip')?.addEventListener('click', exportPngZipPerSection);
-    document.getElementById('btnExportPng')?.addEventListener('click', exportCanvasPNG);
+    document.getElementById('btnClearAll')?.addEventListener('click', requestClearAllData);
 
-    document.getElementById('btnModeMerge')?.addEventListener('click', () => setSectionMode('merge'));
-    document.getElementById('btnModeSplitComma')?.addEventListener('click', () => setSectionMode('split-comma'));
-    document.getElementById('btnModeSplitAll')?.addEventListener('click', () => setSectionMode('split-all'));
+    // Empty canvas start actions
+    document.getElementById('btnEmptyTemplate')?.addEventListener('click', downloadExcelTemplate);
+    document.getElementById('btnEmptyImport')?.addEventListener('click', () => {
+        document.getElementById('excelFileInput')?.click();
+    });
+    document.getElementById('btnEmptySample')?.addEventListener('click', loadSampleDiagram);
+
+    // Clear Confirmation Modal
+    const clearBackdrop = document.getElementById('clearConfirmBackdrop');
+    document.getElementById('btnCancelClearModal')?.addEventListener('click', () => {
+        clearBackdrop?.classList.add('hidden');
+    });
+    document.getElementById('btnSaveBeforeClear')?.addEventListener('click', () => {
+        clearBackdrop?.classList.add('hidden');
+        exportExcelPerSection();
+    });
+    document.getElementById('btnConfirmClearModal')?.addEventListener('click', () => {
+        clearBackdrop?.classList.add('hidden');
+        clearAllData();
+        showToast('CANVAS DIBERSIHKAN');
+    });
+    clearBackdrop?.addEventListener('click', (e) => {
+        if (e.target === clearBackdrop) clearBackdrop.classList.add('hidden');
+    });
+
+    // Cancel Import Modal
+    document.getElementById('btnCancelImportModal')?.addEventListener('click', () => {
+        appState.importJobId++;
+        hideImportProgressModal();
+        showToast('IMPORT DIBATALKAN');
+    });
+
+    // Export Kebab Dropdown
+    const exportMenuWrapper = document.getElementById('exportMenuWrapper');
+    const btnExportKebab = document.getElementById('btnExportKebab');
+    const exportDropdownMenu = document.getElementById('exportDropdownMenu');
+    const closeExportMenu = () => {
+        exportDropdownMenu?.classList.add('hidden');
+        btnExportKebab?.setAttribute('aria-expanded', 'false');
+    };
+    btnExportKebab?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!exportDropdownMenu) return;
+        const willOpen = exportDropdownMenu.classList.contains('hidden');
+        exportDropdownMenu.classList.toggle('hidden', !willOpen);
+        btnExportKebab.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+        if (exportMenuWrapper && !exportMenuWrapper.contains(e.target)) {
+            closeExportMenu();
+        }
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeExportMenu();
+            if (clearBackdrop && !clearBackdrop.classList.contains('hidden')) {
+                clearBackdrop.classList.add('hidden');
+            }
+        }
+    });
+
+    document.getElementById('btnExportXlsx')?.addEventListener('click', () => {
+        closeExportMenu();
+        exportExcelPerSection();
+    });
+    document.getElementById('btnExportPdf')?.addEventListener('click', () => {
+        closeExportMenu();
+        exportPdfPerSection();
+    });
+    document.getElementById('btnExportZip')?.addEventListener('click', () => {
+        closeExportMenu();
+        exportPngZipPerSection();
+    });
+    document.getElementById('btnExportPng')?.addEventListener('click', () => {
+        closeExportMenu();
+        exportCanvasPNG();
+    });
+
+    // Theme, Section & Bridge dropdowns
+    document.getElementById('themeSelect')?.addEventListener('change', (e) => {
+        setAppTheme(e.target.value, true);
+    });
+    document.getElementById('sectionModeSelect')?.addEventListener('change', (e) => {
+        setSectionMode(e.target.value);
+    });
     syncSectionModeUI();
 
-    document.getElementById('btnBridgeTop')?.addEventListener('click', () => setBridgeAlign('top'));
-    document.getElementById('btnBridgeMid')?.addEventListener('click', () => setBridgeAlign('middle'));
-    document.getElementById('btnBridgeBot')?.addEventListener('click', () => setBridgeAlign('bottom'));
+    document.getElementById('bridgeAlignSelect')?.addEventListener('change', (e) => {
+        setBridgeAlign(e.target.value);
+    });
     syncBridgeAlignUI();
+
+    // Expand All / Collapse All table sections
+    document.getElementById('btnExpandAll')?.addEventListener('click', () => expandAllTableGroups(true));
+    document.getElementById('btnCollapseAll')?.addEventListener('click', () => collapseAllTableGroups(true));
 
     document.getElementById('btnAddJointCenter')?.addEventListener('click', () => addJointCenterRow(true));
     document.getElementById('btnAddMidStrip')?.addEventListener('click', () => addMidStripRow(true));
     document.getElementById('btnAddRow')?.addEventListener('click', () => addRow(true));
 
+    // Floating Zoom controls & slider
     document.getElementById('btnZoomOut')?.addEventListener('click', () => changeZoom(-0.1));
     document.getElementById('btnZoomIn')?.addEventListener('click', () => changeZoom(0.1));
+    document.getElementById('zoomSlider')?.addEventListener('input', (e) => {
+        setZoomPercent(e.target.value);
+    });
     document.getElementById('btnResetView')?.addEventListener('click', fitView);
-    document.getElementById('toggleGridCheckbox')?.addEventListener('change', () => renderDiagram());
+    document.getElementById('toggleGridCheckbox')?.addEventListener('change', (e) => {
+        appState.showGrid = Boolean(e.target.checked);
+        renderDiagram();
+        saveWorkspaceToStorage();
+    });
 
     // Find Text on Canvas controls & Ctrl+F shortcut
     const findInput = document.getElementById('canvasFindInput');
@@ -5164,13 +6376,46 @@ function bindEvents() {
             if (target.classList.contains('from-input') || target.classList.contains('to-input')) {
                 refreshUI();
             }
+            saveWorkspaceToStorage();
         });
 
         tbody.addEventListener('keydown', (e) => {
-            if (e.key !== 'Enter') return;
             const target = e.target;
             const tr = target.closest('tr');
             if (!tr || !tr.dataset.rowId) return;
+
+            // Excel-style vertical arrow navigation across rows
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey) {
+                const isSingleLineInput =
+                    target.classList.contains('from-input') ||
+                    target.classList.contains('to-input') ||
+                    target.classList.contains('color-input') ||
+                    ((target.classList.contains('term-f-input') || target.classList.contains('term-r-input')) &&
+                        !String(target.value || '').includes('\n'));
+
+                if (isSingleLineInput) {
+                    const colSelector = target.classList.contains('term-f-input') ? '.term-f-input'
+                        : target.classList.contains('from-input') ? '.from-input'
+                        : target.classList.contains('to-input') ? '.to-input'
+                        : target.classList.contains('term-r-input') ? '.term-r-input'
+                        : target.classList.contains('color-input') ? '.color-input'
+                        : null;
+                    if (colSelector) {
+                        let sibling = e.key === 'ArrowDown' ? tr.nextElementSibling : tr.previousElementSibling;
+                        while (sibling && !sibling.dataset.rowId) {
+                            sibling = e.key === 'ArrowDown' ? sibling.nextElementSibling : sibling.previousElementSibling;
+                        }
+                        if (sibling) {
+                            e.preventDefault();
+                            const nextField = sibling.querySelector(colSelector);
+                            nextField?.focus();
+                            return;
+                        }
+                    }
+                }
+            }
+
+            if (e.key !== 'Enter') return;
 
             if (target.classList.contains('term-f-input') && !e.shiftKey) {
                 e.preventDefault();
@@ -5198,42 +6443,69 @@ function bindEvents() {
             }
         });
 
+        tbody.addEventListener('focusin', (e) => {
+            const tr = e.target.closest('tr[data-row-id]');
+            if (!tr || !tr.dataset.rowId) return;
+            if (e.target.closest('.btn-delete') || e.target.closest('.btn-switch')) return;
+            if (appState.selectedRowId !== tr.dataset.rowId) {
+                selectRowFromTable(tr.dataset.rowId, tr.dataset.groupCode || null);
+            }
+        });
+
         tbody.addEventListener('click', (e) => {
             const btn = e.target.closest('button');
-            if (!btn) return;
-
-            if (btn.dataset.groupToggle) {
-                const code = btn.dataset.groupToggle;
-                if (appState.collapsedGroups.has(code)) {
-                    appState.collapsedGroups.delete(code);
-                } else {
-                    appState.collapsedGroups.add(code);
+            if (btn) {
+                if (btn.dataset.groupToggle) {
+                    const code = btn.dataset.groupToggle;
+                    if (appState.collapsedGroups.has(code)) {
+                        appState.collapsedGroups.delete(code);
+                    } else {
+                        appState.collapsedGroups.add(code);
+                    }
+                    renderTableRows();
+                    syncTableSearchHighlights();
+                    syncTableSelectionHighlights(false);
+                    saveWorkspaceToStorage();
+                    return;
                 }
-                renderTableRows();
-                syncTableSearchHighlights();
-                syncTableSelectionHighlights(false);
-                return;
-            }
-            if (btn.dataset.groupLocate) {
-                locateJointOnCanvas(btn.dataset.groupLocate);
-                return;
-            }
-            if (btn.dataset.groupAdd) {
-                addRowToGroup(btn.dataset.groupAdd);
+                if (btn.dataset.groupLocate) {
+                    locateJointOnCanvas(btn.dataset.groupLocate);
+                    return;
+                }
+                if (btn.dataset.groupAdd) {
+                    addRowToGroup(btn.dataset.groupAdd);
+                    return;
+                }
+
+                const tr = btn.closest('tr');
+                if (!tr || !tr.dataset.rowId) return;
+                const rowId = tr.dataset.rowId;
+
+                if (btn.classList.contains('btn-switch')) {
+                    switchFromTo(rowId);
+                } else if (btn.classList.contains('btn-delete')) {
+                    deleteRow(rowId);
+                }
                 return;
             }
 
-            const tr = btn.closest('tr');
-            if (!tr || !tr.dataset.rowId) return;
-            const rowId = tr.dataset.rowId;
+            // Clicking a section group header row highlights the section on canvas
+            const groupTr = e.target.closest('tr.group-header-row');
+            if (groupTr && groupTr.dataset.groupCode) {
+                selectSectionFromTable(groupTr.dataset.groupCode);
+                return;
+            }
 
-            if (btn.classList.contains('btn-switch')) {
-                switchFromTo(rowId);
-            } else if (btn.classList.contains('btn-delete')) {
-                deleteRow(rowId);
+            // Clicking any cell or row-number gutter in a data row highlights it on canvas
+            const dataTr = e.target.closest('tr[data-row-id]');
+            if (dataTr && dataTr.dataset.rowId) {
+                selectRowFromTable(dataTr.dataset.rowId, dataTr.dataset.groupCode || null);
             }
         });
     }
+
+    // Direct Excel PPCS / spreadsheet TSV copy-paste support (Ctrl+V / Cmd+V)
+    document.addEventListener('paste', handleTablePaste);
 
     // Canvas pan, zoom & interactive click hit-testing
     canvasWrapper.addEventListener('mousedown', (e) => {
@@ -5298,7 +6570,8 @@ function bindEvents() {
 window.addEventListener('DOMContentLoaded', () => {
     bindEvents();
     resizeCanvas();
-    clearAllData();
+    restoreWorkspaceFromStorage();
+    syncZoomUI();
     if (typeof lucide !== 'undefined') {
         lucide.createIcons();
     }
