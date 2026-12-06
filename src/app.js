@@ -1674,15 +1674,8 @@ function startSwapCanvasAnimationLoop() {
     appState.swapRafId = requestAnimationFrame(step);
 }
 
-function switchFromTo(rowId) {
-    const row = appState.rows.find((r) => r.id === rowId);
+function swapSingleRowFields(row) {
     if (!row) return;
-
-    const fTokens = splitEndpointTokens(row.from);
-    const tTokens = splitEndpointTokens(row.to);
-    const prevFromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
-    const prevToIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
-
     const tempEndpoint = row.from;
     row.from = row.to;
     row.to = tempEndpoint;
@@ -1710,6 +1703,18 @@ function switchFromTo(rowId) {
     }
 
     row.swapSeq = (appState.swapSeqCounter = (appState.swapSeqCounter || 0) + 1);
+}
+
+function switchFromTo(rowId) {
+    const row = appState.rows.find((r) => r.id === rowId);
+    if (!row) return;
+
+    const fTokens = splitEndpointTokens(row.from);
+    const tTokens = splitEndpointTokens(row.to);
+    const prevFromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
+    const prevToIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
+
+    swapSingleRowFields(row);
 
     appState.selectedRowId = rowId;
     appState.activeSwapAnim = {
@@ -1741,6 +1746,74 @@ function switchFromTo(rowId) {
 
     startSwapCanvasAnimationLoop();
     showToast('FROM ↔ TO & TERM-F ↔ TERM-R SWITCHED');
+}
+
+function switchSectionFromTo(groupCode) {
+    if (!groupCode) return;
+    const model = parseTableModel();
+    const groups = getGroupedTableRows(model.jointsList, model.jointCodes, model.clusters);
+    const targetTokens = new Set(splitEndpointTokens(groupCode));
+    let group = groups.find((g) => g.code === groupCode);
+    if (!group && targetTokens.size > 0) {
+        group = groups.find((g) => splitEndpointTokens(g.code).some((tok) => targetTokens.has(tok)));
+    }
+    if (!group || !group.rows || group.rows.length === 0) {
+        showToast('SECTION JOINT TIDAK DITEMUKAN');
+        return;
+    }
+
+    const rowsToSwap = group.rows.filter((r) => getRowKind(r, model.jointCodes) !== 'center');
+    if (rowsToSwap.length === 0) {
+        showToast(`SECTION ${group.code} BELUM ADA CCT UNTUK DISWITCH`);
+        return;
+    }
+
+    const swappedIds = [];
+    const movedSplitGroups = new Set();
+
+    rowsToSwap.forEach((row) => {
+        const fTokens = splitEndpointTokens(row.from);
+        const tTokens = splitEndpointTokens(row.to);
+        const prevFromIsJoint = fTokens.length > 0 && fTokens.every(isJointCode);
+        const prevToIsJoint = tTokens.length > 0 && tTokens.every(isJointCode);
+
+        swapSingleRowFields(row);
+        if (row.id) swappedIds.push(row.id);
+
+        if (prevFromIsJoint && prevToIsJoint && appState.sectionMode === 'split-all') {
+            const nextPrimary = splitEndpointTokens(row.from)[0];
+            if (nextPrimary) movedSplitGroups.add(nextPrimary);
+        }
+    });
+
+    appState.collapsedGroups.delete(group.code);
+    movedSplitGroups.forEach((gc) => appState.collapsedGroups.delete(gc));
+
+    appState.selectedRowId = null;
+    appState.selectedSectionCode = group.code;
+    appState.activeSwapAnim = {
+        rowId: swappedIds[0] || null,
+        rowIds: new Set(swappedIds),
+        sectionCode: group.code,
+        startTime: performance.now(),
+        duration: 520
+    };
+
+    refreshUI();
+    saveWorkspaceToStorage();
+
+    swappedIds.forEach((id) => {
+        const tr = document.querySelector(`#cctTableBody tr[data-row-id="${id}"]`);
+        if (tr) {
+            tr.classList.remove('is-row-swapped');
+            void tr.offsetWidth;
+            tr.classList.add('is-row-swapped');
+            setTimeout(() => tr.classList.remove('is-row-swapped'), 480);
+        }
+    });
+
+    startSwapCanvasAnimationLoop();
+    showToast(`SECTION ${group.code} DISWITCH (${swappedIds.length} CCT)`);
 }
 
 function deleteRow(rowId) {
@@ -3114,6 +3187,7 @@ function createGroupHeaderRowEl(group, isCollapsed, animateIn = false) {
                     <span class="group-count-pill">${countLabel}</span>
                 </div>
                 <div class="group-header-actions">
+                    <button type="button" class="btn-group-mini btn-group-switch" data-group-switch="${escapeHtml(group.code)}" title="Switch FROM ↔ TO semua CCT di Section ${escapeHtml(group.code)}">⇄ SWITCH</button>
                     ${group.code !== 'UNASSIGNED' ? `<button type="button" class="btn-group-mini" data-group-locate="${escapeHtml(group.primaryCode)}" title="Fokus ke ${escapeHtml(group.code)} di Canvas">LOCATE</button>` : ''}
                     <button type="button" class="btn-group-mini" data-group-add="${escapeHtml(group.code)}" title="Tambah CCT ke Section ${escapeHtml(group.code)}">+ CCT</button>
                 </div>
@@ -3581,11 +3655,11 @@ function measureJointLayout(joint, hasLeftBridge = false, hasRightBridge = false
         ? inLayout.ys.slice(inItems.length)
         : outLayout.ys.slice(outItems.length);
 
-    const specBottom = 14 + specLines * 13 + 18;
-    const nodeTop = 48;
+    const specBottom = 16 + specLines * 13 + 18;
+    const nodeTop = 58;
 
-    const topExtent = Math.max(74, nodeTop, inLayout.topExtent, outLayout.topExtent, midLayout.topExtent);
-    const bottomExtent = Math.max(74, specBottom, inLayout.bottomExtent, outLayout.bottomExtent, midLayout.bottomExtent);
+    const topExtent = Math.max(76, nodeTop, inLayout.topExtent, outLayout.topExtent, midLayout.topExtent);
+    const bottomExtent = Math.max(76, specBottom, inLayout.bottomExtent, outLayout.bottomExtent, midLayout.bottomExtent);
 
     // Measure horizontal text spans so borders NEVER overlap text
     const branchArmLen = 160;
@@ -3818,6 +3892,83 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
     };
 
     // 1. Adjacent bridges (span === 1) and same-column vertical bridges (span === 0)
+    const span1Items = rawBridges.filter((item) => item.span === 1);
+    const corridorGroups = new Map();
+    span1Items.forEach((item) => {
+        const cKey = `${item.colL}|${item.colR}`;
+        if (!corridorGroups.has(cKey)) corridorGroups.set(cKey, []);
+        corridorGroups.get(cKey).push(item);
+    });
+
+    // Separate bridges sharing the same adjacent column corridor (especially when >2 joints merge to/from one side)
+    const corridorLayoutMap = new Map();
+    corridorGroups.forEach((cItems) => {
+        const distinctPairs = new Set(cItems.map((it) => it.pairId)).size;
+        cItems.forEach((item) => {
+            const pL = localPos[item.leftCode];
+            const pR = localPos[item.rightCode];
+            const bucket = pairBuckets.get(item.pairId) || [item];
+            const pIdx = bucket.indexOf(item);
+            const pCount = bucket.length;
+            const pOff = pCount > 1 ? (pIdx - (pCount - 1) / 2) * 50 : 0;
+
+            let idealLaneY;
+            if (distinctPairs > 1) {
+                idealLaneY = (pL.y + pR.y) / 2 + pOff;
+            } else if (bridgeAlign === 'top') {
+                idealLaneY = Math.min(pL.y, pR.y) + pOff;
+            } else if (bridgeAlign === 'bottom') {
+                idealLaneY = Math.max(pL.y, pR.y) + pOff;
+            } else {
+                idealLaneY = (pL.y + pR.y) / 2 + pOff;
+            }
+            corridorLayoutMap.set(item, {
+                idealLaneY,
+                laneY: idealLaneY,
+                distinctPairs,
+                pIdx,
+                pCount,
+                pOff,
+                corridorRank: 0,
+                corridorCount: cItems.length
+            });
+        });
+
+        if (cItems.length > 1) {
+            const sortedC = cItems.slice().sort((a, b) => {
+                const pLa = localPos[a.leftCode];
+                const pRa = localPos[a.rightCode];
+                const pLb = localPos[b.leftCode];
+                const pRb = localPos[b.rightCode];
+                const la = corridorLayoutMap.get(a);
+                const lb = corridorLayoutMap.get(b);
+                return (la.idealLaneY - lb.idealLaneY) ||
+                    (((pLa.y + pRa.y) - (pLb.y + pRb.y))) ||
+                    (pLa.y - pLb.y) ||
+                    (pRa.y - pRb.y) ||
+                    (la.pIdx - lb.pIdx);
+            });
+
+            const minLaneGap = 48;
+            for (let i = 1; i < sortedC.length; i++) {
+                const prevMeta = corridorLayoutMap.get(sortedC[i - 1]);
+                const curMeta = corridorLayoutMap.get(sortedC[i]);
+                if (curMeta.laneY - prevMeta.laneY < minLaneGap) {
+                    curMeta.laneY = prevMeta.laneY + minLaneGap;
+                }
+            }
+            // Re-center adjusted group around average ideal laneY when shifted
+            const idealAvg = sortedC.reduce((s, it) => s + corridorLayoutMap.get(it).idealLaneY, 0) / sortedC.length;
+            const curAvg = sortedC.reduce((s, it) => s + corridorLayoutMap.get(it).laneY, 0) / sortedC.length;
+            const shift = distinctPairs > 1 ? (idealAvg - curAvg) : 0;
+            sortedC.forEach((it, rank) => {
+                const meta = corridorLayoutMap.get(it);
+                meta.laneY += shift;
+                meta.corridorRank = rank;
+            });
+        }
+    });
+
     rawBridges.forEach((item) => {
         if (item.span > 1) return;
         const pL = localPos[item.leftCode];
@@ -3826,8 +3977,6 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
         const mR = localMetrics[item.rightCode];
         const bucket = pairBuckets.get(item.pairId) || [item];
         const pIdx = bucket.indexOf(item);
-        const pCount = bucket.length;
-        const pOff = pCount > 1 ? (pIdx - (pCount - 1) / 2) * 50 : 0;
 
         if (item.span === 0) {
             // Vertical bridge between two comma-stacked joints inside the same column
@@ -3838,6 +3987,11 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
             const midY = (yTop + yBot) / 2;
             routes.push({
                 ...item,
+                xL: xEdge,
+                xR: xEdge,
+                yL: pL.y,
+                yR: pR.y,
+                laneY: midY,
                 points: [[xEdge, pL.y], [bulgeX, pL.y], [bulgeX, pR.y], [xEdge, pR.y]],
                 labelX: bulgeX + 8,
                 labelY: midY,
@@ -3848,65 +4002,41 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
             return;
         }
 
+        const cMeta = corridorLayoutMap.get(item);
         const xL = pL.x + mL.jointBoxW / 2;
         const xR = pR.x - mR.jointBoxW / 2;
         const yL = pL.y;
         const yR = pR.y;
-        const knee1X = xL + 65;
-        const knee2X = xR - 65;
+        const staggerStep = cMeta.corridorCount > 1
+            ? (cMeta.corridorRank - (cMeta.corridorCount - 1) / 2) * 14
+            : 0;
+        const knee1X = xL + Math.max(38, 65 + staggerStep);
+        const knee2X = xR - Math.max(38, 65 + staggerStep);
+        const laneY = cMeta.laneY;
+        const singlePairStraight = cMeta.distinctPairs === 1 && Math.abs(cMeta.pOff) < 0.5;
 
         let points;
-        let laneY;
         let segStartX;
         let segEndX;
 
-        if (bridgeAlign === 'top') {
-            laneY = Math.min(yL, yR) + pOff;
-            if (yR < yL - 0.5 && Math.abs(pOff) < 0.5) {
-                // Clean diagonal rise at left joint's top branch slot, straight horizontal entry into right joint
-                points = [[xL, yL], [knee1X, yR], [xR, yR]];
-                segStartX = knee1X;
-                segEndX = xR;
-            } else if (Math.abs(yL - yR) < 0.5 && Math.abs(pOff) < 0.5) {
-                points = [[xL, yL], [xR, yR]];
-                segStartX = xL;
-                segEndX = xR;
-            } else {
-                points = [[xL, yL], [knee1X, laneY], [knee2X, laneY], [xR, yR]];
-                segStartX = knee1X;
-                segEndX = knee2X;
-            }
-        } else if (bridgeAlign === 'bottom') {
-            laneY = Math.max(yL, yR) + pOff;
-            if (yR > yL + 0.5 && Math.abs(pOff) < 0.5) {
-                // Clean diagonal drop at left joint's bottom branch slot, straight horizontal entry into right joint
-                points = [[xL, yL], [knee1X, yR], [xR, yR]];
-                segStartX = knee1X;
-                segEndX = xR;
-            } else if (Math.abs(yL - yR) < 0.5 && Math.abs(pOff) < 0.5) {
-                points = [[xL, yL], [xR, yR]];
-                segStartX = xL;
-                segEndX = xR;
-            } else {
-                points = [[xL, yL], [knee1X, laneY], [knee2X, laneY], [xR, yR]];
-                segStartX = knee1X;
-                segEndX = knee2X;
-            }
+        if (singlePairStraight && bridgeAlign === 'top' && yR < yL - 0.5) {
+            points = [[xL, yL], [knee1X, yR], [xR, yR]];
+            segStartX = knee1X;
+            segEndX = xR;
+        } else if (singlePairStraight && bridgeAlign === 'bottom' && yR > yL + 0.5) {
+            points = [[xL, yL], [knee1X, yR], [xR, yR]];
+            segStartX = knee1X;
+            segEndX = xR;
+        } else if (Math.abs(yL - laneY) < 0.5 && Math.abs(yR - laneY) < 0.5) {
+            points = [[xL, yL], [xR, yR]];
+            segStartX = xL;
+            segEndX = xR;
         } else {
-            // Middle alignment
-            laneY = (yL + yR) / 2 + pOff;
-            if (Math.abs(yL - yR) < 0.5 && Math.abs(pOff) < 0.5) {
-                points = [[xL, yL], [xR, yR]];
-                segStartX = xL;
-                segEndX = xR;
-            } else {
-                points = [[xL, yL], [knee1X, laneY], [knee2X, laneY], [xR, yR]];
-                segStartX = knee1X;
-                segEndX = knee2X;
-            }
+            points = [[xL, yL], [knee1X, laneY], [knee2X, laneY], [xR, yR]];
+            segStartX = knee1X;
+            segEndX = knee2X;
         }
 
-        // Center bridge label inside the guaranteed-open gap corridor between the two columns
         const leftCorridorEdge = pL.x + colMetrics[item.colL].reqRight - 20;
         const rightCorridorEdge = pR.x - colMetrics[item.colR].reqLeft + 20;
         const corridorMidX = (leftCorridorEdge + rightCorridorEdge) / 2;
@@ -3914,6 +4044,13 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
 
         routes.push({
             ...item,
+            xL,
+            xR,
+            yL,
+            yR,
+            knee1X,
+            knee2X,
+            laneY,
             points,
             labelX,
             labelY: laneY,
@@ -3937,7 +4074,6 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
         const mL = localMetrics[item.leftCode];
         const mR = localMetrics[item.rightCode];
 
-        // Find extreme envelope across all columns spanned [colL .. colR] inclusive
         let spanTopY = Infinity;
         let spanBotY = -Infinity;
         for (let c = item.colL; c <= item.colR; c++) {
@@ -3945,7 +4081,6 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
             if (colMetrics[c].colBotY > spanBotY) spanBotY = colMetrics[c].colBotY;
         }
 
-        // Assign first non-overlapping highway lane index
         let laneIdx = 0;
         while (laneIdx < highwayLanes.length) {
             const conflicts = highwayLanes[laneIdx].some(
@@ -4002,6 +4137,16 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
 
         routes.push({
             ...item,
+            xL,
+            xR,
+            yL: pL.y,
+            yR: pR.y,
+            laneY,
+            hasRightBranchesOnL,
+            hasLeftBranchesOnR,
+            safeExitKneeX,
+            safeEnterKneeX,
+            canUseOuterCorridor,
             points,
             labelX,
             labelY: laneY,
@@ -4012,7 +4157,284 @@ function computeClusterBridgeRoutes(comp, colMetrics, colOffsets, jointColIdx, b
         recordYRange(laneY);
     });
 
-    return { routes, minRouteY, maxRouteY };
+    // 3. Separate hub-joint bridge attachment ports & crossing-free risers when >=2 bridges share the same joint side
+    const leftEdgePorts = new Map();  // rightCode -> routes entering its left edge
+    const rightEdgePorts = new Map(); // leftCode -> routes exiting its right edge
+
+    routes.forEach((rt) => {
+        if (rt.span === 0) return;
+        if (!rightEdgePorts.has(rt.leftCode)) rightEdgePorts.set(rt.leftCode, []);
+        rightEdgePorts.get(rt.leftCode).push(rt);
+        if (!leftEdgePorts.has(rt.rightCode)) leftEdgePorts.set(rt.rightCode, []);
+        leftEdgePorts.get(rt.rightCode).push(rt);
+    });
+
+    const sortPortsMonotonic = (list, side) => {
+        list.sort((a, b) => {
+            if (Math.abs(a.laneY - b.laneY) > 0.5) return a.laneY - b.laneY;
+            const ayOther = side === 'right' ? a.yR : a.yL;
+            const byOther = side === 'right' ? b.yR : b.yL;
+            if (Math.abs(ayOther - byOther) > 0.5) return ayOther - byOther;
+            return (b.span - a.span) || ((a.xR - a.xL) - (b.xR - b.xL));
+        });
+    };
+
+    const jointBoxHMap = {};
+    const portAssignL = new Map(); // route -> { dy, rank, count }
+    const portAssignR = new Map(); // route -> { dy, rank, count }
+
+    const allJointCodes = new Set([...leftEdgePorts.keys(), ...rightEdgePorts.keys()]);
+    allJointCodes.forEach((jc) => {
+        const lList = leftEdgePorts.get(jc) || [];
+        const rList = rightEdgePorts.get(jc) || [];
+        const maxPorts = Math.max(lList.length, rList.length, 1);
+        const boxH = maxPorts >= 2 ? Math.min(54, 14 + maxPorts * 8) : 22;
+        jointBoxHMap[jc] = boxH;
+
+        if (lList.length >= 2) {
+            sortPortsMonotonic(lList, 'left');
+            const step = Math.min(9, (boxH - 8) / Math.max(1, lList.length - 1));
+            lList.forEach((rt, idx) => {
+                portAssignR.set(rt, {
+                    dy: (idx - (lList.length - 1) / 2) * step,
+                    rank: idx,
+                    count: lList.length
+                });
+            });
+        }
+        if (rList.length >= 2) {
+            sortPortsMonotonic(rList, 'right');
+            const step = Math.min(9, (boxH - 8) / Math.max(1, rList.length - 1));
+            rList.forEach((rt, idx) => {
+                portAssignL.set(rt, {
+                    dy: (idx - (rList.length - 1) / 2) * step,
+                    rank: idx,
+                    count: rList.length
+                });
+            });
+        }
+    });
+
+    routes.forEach((rt) => {
+        if (rt.span === 0) return;
+        const pA_L = portAssignL.get(rt);
+        const pA_R = portAssignR.get(rt);
+        if (!pA_L && !pA_R) return;
+
+        const yL = rt.yL + (pA_L ? pA_L.dy : 0);
+        const yR = rt.yR + (pA_R ? pA_R.dy : 0);
+
+        if (!rt.isMultiHop) {
+            const k1 = rt.knee1X || (rt.xL + 65);
+            const k2 = rt.knee2X || (rt.xR - 65);
+            if (Math.abs(yL - rt.laneY) < 0.5 && Math.abs(yR - rt.laneY) < 0.5) {
+                rt.points = [[rt.xL, yL], [rt.xR, yR]];
+                rt.labelY = yL;
+            } else {
+                rt.points = [[rt.xL, yL], [k1, rt.laneY], [k2, rt.laneY], [rt.xR, yR]];
+                rt.labelY = rt.laneY;
+            }
+            return;
+        }
+
+        // Multi-hop bridge with >=2 bridges on left or right port: river-route elbow X so wires never cross
+        const riverIdxL = pA_L
+            ? (rt.laneY <= rt.yL ? pA_L.rank : (pA_L.count - 1 - pA_L.rank))
+            : 0;
+        const riverIdxR = pA_R
+            ? (rt.laneY <= rt.yR ? pA_R.rank : (pA_R.count - 1 - pA_R.rank))
+            : 0;
+
+        let exitBendX = rt.canUseOuterCorridor
+            ? (rt.hasRightBranchesOnL ? rt.safeExitKneeX + 22 : rt.safeExitKneeX)
+            : (rt.xL + 36);
+        let enterBendX = rt.canUseOuterCorridor
+            ? (rt.hasLeftBranchesOnR ? rt.safeEnterKneeX - 22 : rt.safeEnterKneeX)
+            : (rt.xR - 36);
+
+        let exitKneeX = rt.safeExitKneeX;
+        let enterKneeX = rt.safeEnterKneeX;
+
+        if (pA_L && pA_L.count >= 2) {
+            if (rt.canUseOuterCorridor && rt.hasRightBranchesOnL) {
+                exitKneeX = rt.safeExitKneeX + riverIdxL * 14;
+                exitBendX = exitKneeX + 22;
+            } else {
+                exitBendX = rt.xL + 24 + riverIdxL * 14;
+            }
+        }
+        if (pA_R && pA_R.count >= 2) {
+            if (rt.canUseOuterCorridor && rt.hasLeftBranchesOnR) {
+                enterKneeX = rt.safeEnterKneeX - riverIdxR * 14;
+                enterBendX = enterKneeX - 22;
+            } else {
+                enterBendX = rt.xR - 24 - riverIdxR * 14;
+            }
+        }
+
+        // Guard against crossing midpoint on tight spans
+        if (exitBendX + 36 < enterBendX) {
+            const pts = [[rt.xL, yL]];
+            if (rt.canUseOuterCorridor && rt.hasRightBranchesOnL) pts.push([exitKneeX, yL]);
+            pts.push([exitBendX, rt.laneY], [enterBendX, rt.laneY]);
+            if (rt.canUseOuterCorridor && rt.hasLeftBranchesOnR) pts.push([enterKneeX, yR]);
+            pts.push([rt.xR, yR]);
+            rt.points = pts;
+            rt.labelX = (exitBendX + enterBendX) / 2;
+            rt.hitW = Math.max(120, enterBendX - exitBendX - 24);
+        } else {
+            rt.points[0][1] = yL;
+            rt.points[rt.points.length - 1][1] = yR;
+            if (rt.points.length >= 6) {
+                rt.points[1][1] = yL;
+                rt.points[rt.points.length - 2][1] = yR;
+            }
+        }
+    });
+
+    return { routes, minRouteY, maxRouteY, jointBoxHMap };
+}
+
+function computeClusterSharedWireRoutes(comp, jointPositions, jointMetricLookup, isLeftSide) {
+    const sharedList = isLeftSide ? (comp.sharedIn || []) : (comp.sharedOut || []);
+    if (sharedList.length === 0) return [];
+
+    const branchField = isLeftSide ? 'termF' : 'termR';
+    const edgeSign = isLeftSide ? -1 : 1;
+
+    const occupiedBands = [];
+    let maxMemberArmTextSpan = 0;
+
+    comp.forEach((joint) => {
+        const p = jointPositions[joint.code];
+        const jm = jointMetricLookup[joint.code];
+        if (!p || !jm) return;
+
+        const sideRows = isLeftSide ? joint.incoming : joint.outgoing;
+        const sideRelYs = isLeftSide ? jm.inRelYs : jm.outRelYs;
+        sideRows.forEach((row, rIdx) => {
+            const relY = sideRelYs[rIdx];
+            if (!Number.isFinite(relY)) return;
+            const m = getBranchItemMetrics(row, branchField);
+            occupiedBands.push({
+                colX: p.x,
+                y: p.y + relY,
+                halfH: m.halfH
+            });
+            const armSpan = jm.jointBoxW / 2 + 160 + 18 + m.textW;
+            if (armSpan > maxMemberArmTextSpan) maxMemberArmTextSpan = armSpan;
+        });
+
+        if (jm.loopSide === (isLeftSide ? 'left' : 'right')) {
+            (joint.selfLoops || []).forEach((lRow, lIdx) => {
+                const relY = jm.loopRelYs?.[lIdx];
+                if (!Number.isFinite(relY)) return;
+                const m = getSelfLoopItemMetrics(lRow);
+                occupiedBands.push({
+                    colX: p.x,
+                    y: p.y + relY,
+                    halfH: m.halfH
+                });
+            });
+        }
+
+        (joint.midStrips || []).forEach((mRow, mIdx) => {
+            const relY = jm.midRelYs?.[mIdx];
+            if (!Number.isFinite(relY)) return;
+            occupiedBands.push({
+                colX: p.x,
+                y: p.y + relY,
+                halfH: jm.midHalfHeights?.[mIdx] || 36
+            });
+        });
+    });
+
+    const items = sharedList.map((sw, origIdx) => {
+        const anchors = sw.joints
+            .map((jc) => {
+                const p = jointPositions[jc];
+                const jm = jointMetricLookup[jc];
+                if (!p || !jm) return null;
+                return {
+                    jointCode: jc,
+                    x: p.x + edgeSign * (jm.jointBoxW / 2),
+                    y: p.y,
+                    colX: p.x,
+                    halfBoxW: jm.jointBoxW / 2
+                };
+            })
+            .filter(Boolean);
+
+        const metrics = getBranchItemMetrics(sw.row, branchField);
+        const idealY = anchors.length > 0
+            ? anchors.reduce((sum, a) => sum + a.y, 0) / anchors.length
+            : 0;
+
+        return { sw, origIdx, anchors, metrics, idealY, branchY: idealY, kneeX: 0, endX: 0 };
+    });
+
+    const validItems = items.filter((it) => it.anchors.length > 0);
+    if (validItems.length === 0) return [];
+
+    const sorted = validItems.slice().sort((a, b) => (a.idealY - b.idealY) || (a.origIdx - b.origIdx));
+    const extremeEdgeX = isLeftSide
+        ? Math.min(...sorted.flatMap((it) => it.anchors.map((a) => a.x)))
+        : Math.max(...sorted.flatMap((it) => it.anchors.map((a) => a.x)));
+
+    const relevantBands = occupiedBands.filter((b) =>
+        sorted.some((it) => it.anchors.some((a) => Math.abs(a.colX - b.colX) < 120))
+    );
+
+    const resolveConflictWithOccupied = (yVal, halfH, preferDir = 0) => {
+        let curY = yVal;
+        for (let iter = 0; iter < 8; iter++) {
+            const hit = relevantBands.find((b) => Math.abs(curY - b.y) < (b.halfH + halfH + 10));
+            if (!hit) break;
+            const upY = hit.y - (hit.halfH + halfH + 12);
+            const downY = hit.y + (hit.halfH + halfH + 12);
+            if (preferDir < 0) curY = upY;
+            else if (preferDir > 0) curY = downY;
+            else curY = Math.abs(upY - yVal) <= Math.abs(downY - yVal) ? upY : downY;
+        }
+        return curY;
+    };
+
+    if (sorted.length === 1) {
+        sorted[0].branchY = resolveConflictWithOccupied(sorted[0].idealY, sorted[0].metrics.halfH, -1);
+    } else {
+        const totalSpan = sorted.reduce((acc, it, i) =>
+            acc + (i === 0 ? 0 : sorted[i - 1].metrics.halfH + it.metrics.halfH + 16), 0);
+        const avgIdeal = sorted.reduce((acc, it) => acc + it.idealY, 0) / sorted.length;
+        let curY = avgIdeal - totalSpan / 2;
+        for (let i = 0; i < sorted.length; i++) {
+            if (i > 0) {
+                const minNext = sorted[i - 1].branchY + sorted[i - 1].metrics.halfH + sorted[i].metrics.halfH + 16;
+                if (curY < minNext) curY = minNext;
+            }
+            let nudged = resolveConflictWithOccupied(curY, sorted[i].metrics.halfH, i === 0 ? -1 : 1);
+            if (i > 0) {
+                const minNext = sorted[i - 1].branchY + sorted[i - 1].metrics.halfH + sorted[i].metrics.halfH + 16;
+                if (nudged < minNext) {
+                    nudged = resolveConflictWithOccupied(minNext, sorted[i].metrics.halfH, 1);
+                }
+            }
+            sorted[i].branchY = nudged;
+            curY = nudged;
+        }
+    }
+
+    const hasMemberBranchesOnSide = relevantBands.length > 0;
+    const baseKneeOffset = hasMemberBranchesOnSide ? 86 : 72;
+    const baseEndOffset = hasMemberBranchesOnSide ? 194 : 168;
+
+    sorted.forEach((it, sortIdx) => {
+        const kneeOff = baseKneeOffset + sortIdx * 20;
+        const endOff = Math.max(baseEndOffset + sortIdx * 20, kneeOff + 96);
+        it.kneeX = extremeEdgeX + edgeSign * kneeOff;
+        it.endX = extremeEdgeX + edgeSign * endOff;
+    });
+
+    return validItems;
 }
 
 /**
@@ -4133,29 +4555,54 @@ function buildClusterGridLayout(clusters) {
             cm.colBotY += dy;
         });
 
-        // Account for shared comma wire horizontal width (e.g., 44 -> J8,J9 on left)
-        sharedIn.forEach((sw, idx) => {
-            const targetCols = [...new Set(sw.joints.map((jc) => jointColIdx.get(jc)).filter((c) => c !== undefined))];
-            const minCol = targetCols.length > 0 ? Math.min(...targetCols) : 0;
-            const maxHalfBox = Math.max(...colMetrics[minCol].jMetrics.map((m) => m.jointBoxW / 2));
-            const span = maxHalfBox + 168 + 18 + sharedInItems[idx].textW + borderPadX;
-            if (span > colMetrics[minCol].reqLeft) colMetrics[minCol].reqLeft = span;
-        });
-
-        sharedOut.forEach((sw, idx) => {
-            const srcCols = [...new Set(sw.joints.map((jc) => jointColIdx.get(jc)).filter((c) => c !== undefined))];
-            const maxCol = srcCols.length > 0 ? Math.max(...srcCols) : colMetrics.length - 1;
-            const maxHalfBox = Math.max(...colMetrics[maxCol].jMetrics.map((m) => m.jointBoxW / 2));
-            const span = maxHalfBox + 168 + 18 + sharedOutItems[idx].textW + borderPadX;
-            if (span > colMetrics[maxCol].reqRight) colMetrics[maxCol].reqRight = span;
-        });
-
         let maxTop = 84;
         let maxBottom = 84;
         colMetrics.forEach((cm) => {
             if (-cm.colTopY > maxTop) maxTop = -cm.colTopY;
             if (cm.colBotY > maxBottom) maxBottom = cm.colBotY;
         });
+
+        // Account for separated shared comma wire horizontal width & vertical bounds before corridor spacing
+        if (sharedIn.length > 0 || sharedOut.length > 0) {
+            const tempPos = {};
+            const tempMetrics = {};
+            colMetrics.forEach((cm, cIdx) => {
+                cm.stack.forEach((j, sIdx) => {
+                    tempPos[j.code] = { x: cIdx * 460, y: cm.yOffsets[sIdx], colIdx: cIdx };
+                    tempMetrics[j.code] = cm.jMetrics[sIdx];
+                });
+            });
+
+            if (sharedIn.length > 0) {
+                const routesIn = computeClusterSharedWireRoutes(comp, tempPos, tempMetrics, true);
+                routesIn.forEach((rt) => {
+                    const targetCols = [...new Set(rt.sw.joints.map((jc) => jointColIdx.get(jc)).filter((c) => c !== undefined))];
+                    const minCol = targetCols.length > 0 ? Math.min(...targetCols) : 0;
+                    const minColX = minCol * 460;
+                    const span = (minColX - rt.endX) + 18 + rt.metrics.textW + borderPadX;
+                    if (span > colMetrics[minCol].reqLeft) colMetrics[minCol].reqLeft = span;
+                    const topY = rt.branchY - rt.metrics.halfH - 12;
+                    const botY = rt.branchY + rt.metrics.halfH + 12;
+                    if (-topY > maxTop) maxTop = -topY;
+                    if (botY > maxBottom) maxBottom = botY;
+                });
+            }
+
+            if (sharedOut.length > 0) {
+                const routesOut = computeClusterSharedWireRoutes(comp, tempPos, tempMetrics, false);
+                routesOut.forEach((rt) => {
+                    const srcCols = [...new Set(rt.sw.joints.map((jc) => jointColIdx.get(jc)).filter((c) => c !== undefined))];
+                    const maxCol = srcCols.length > 0 ? Math.max(...srcCols) : colMetrics.length - 1;
+                    const maxColX = maxCol * 460;
+                    const span = (rt.endX - maxColX) + 18 + rt.metrics.textW + borderPadX;
+                    if (span > colMetrics[maxCol].reqRight) colMetrics[maxCol].reqRight = span;
+                    const topY = rt.branchY - rt.metrics.halfH - 12;
+                    const botY = rt.branchY + rt.metrics.halfH + 12;
+                    if (-topY > maxTop) maxTop = -topY;
+                    if (botY > maxBottom) maxBottom = botY;
+                });
+            }
+        }
 
         // Compute horizontal column offsets ensuring bridge labels & adjacent branch labels NEVER overlap
         const colOffsets = [0];
@@ -4185,8 +4632,8 @@ function buildClusterGridLayout(clusters) {
             colOffsets.push(colOffsets[c - 1] + pairSpacing);
         }
 
-        // Compute exact bridge routes (including multi-hop highway lanes) and expand vertical bounds to enclose them
-        const { routes: bridgeRoutes, minRouteY, maxRouteY } = computeClusterBridgeRoutes(
+        // Compute exact bridge routes (including multi-hop highway lanes & hub ports) and expand vertical bounds
+        const { routes: bridgeRoutes, minRouteY, maxRouteY, jointBoxHMap } = computeClusterBridgeRoutes(
             comp,
             colMetrics,
             colOffsets,
@@ -4199,6 +4646,20 @@ function buildClusterGridLayout(clusters) {
         if (Number.isFinite(maxRouteY) && maxRouteY > maxBottom) {
             maxBottom = maxRouteY;
         }
+        // Ensure top/bottom clearance if any hub joint box expanded vertically
+        colMetrics.forEach((cm) => {
+            cm.stack.forEach((j, sIdx) => {
+                const bH = jointBoxHMap?.[j.code] || 22;
+                if (bH > 22) {
+                    const yC = cm.yOffsets[sIdx];
+                    const extraTop = bH / 2 + 40;
+                    const specCnt = j.spec ? j.spec.split('\n').filter((l) => l.trim()).length : 0;
+                    const extraBot = bH / 2 + 16 + specCnt * 13;
+                    if (-(yC - extraTop) > maxTop) maxTop = -(yC - extraTop);
+                    if ((yC + extraBot) > maxBottom) maxBottom = yC + extraBot;
+                }
+            });
+        });
 
         const leftMargin = colMetrics[0].reqLeft;
         const rightMargin = colMetrics[colMetrics.length - 1].reqRight;
@@ -4222,6 +4683,7 @@ function buildClusterGridLayout(clusters) {
             colMetrics,
             colOffsets,
             bridgeRoutes,
+            jointBoxHMap,
             sharedIn,
             sharedOut,
             sharedInItems,
@@ -4661,14 +5123,15 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
         });
 
         // 5. Center Joint Node
-        drawJointNode(centerX, jY, joint, jm.jointBoxW);
+        const customBoxH = layout.jointBoxHMap?.[jCode] || 22;
+        drawJointNode(centerX, jY, joint, jm.jointBoxW, customBoxH);
 
         if (collectSearchable) {
             collectSearchable({
                 x: centerX,
                 y: jY - 6,
                 w: Math.max(84, jm.jointBoxW + 24),
-                h: 72,
+                h: Math.max(72, customBoxH + 50),
                 text: [joint.code, joint.terminal, joint.spec].filter(Boolean).join(' '),
                 rowId: null,
                 jointCode: jCode,
@@ -4680,6 +5143,7 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
             const specLines = joint.spec ? joint.spec.split('\n').filter((l) => l.trim()).length : 0;
             const specHalfW = joint.spec ? measureTextWidthPx(joint.spec, '500 9.5px "Inter", -apple-system, BlinkMacSystemFont, sans-serif') / 2 : 0;
             const nodeHalfW = Math.max(halfBoxW + 6, specHalfW + 6, 34);
+            const nodeHalfH = customBoxH / 2;
             collectHit({
                 type: 'section',
                 sectionCode,
@@ -4687,9 +5151,9 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
                 rowId: null,
                 centerRowId: joint.centerRowId || null,
                 x0: centerX - nodeHalfW,
-                y0: jY - 40,
+                y0: jY - (nodeHalfH + 29),
                 x1: centerX + nodeHalfW,
-                y1: jY + 14 + specLines * 12 + 8,
+                y1: jY + nodeHalfH + 3 + specLines * 12 + 8,
                 boxBounds: { x: boxX, y: boxY, w: boxW, h: boxH },
                 priority: 5
             });
@@ -4698,30 +5162,10 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
     // 6. Shared Multi-Terminal Comma Incoming Wires (e.g., 44 -> J8,J9 in 1 section)
     if (sharedIn.length > 0) {
-        const targetAnchorsBySw = sharedIn.map((sw) =>
-            sw.joints
-                .map((jc) => {
-                    const p = jointPositions[jc];
-                    const jm = jointMetricLookup[jc];
-                    return p && jm ? { x: p.x - jm.jointBoxW / 2, y: p.y, colX: p.x, halfBoxW: jm.jointBoxW / 2 } : null;
-                })
-                .filter(Boolean)
-        );
-        const firstTargets = targetAnchorsBySw[0] || [];
-        const midSharedY = firstTargets.length > 0
-            ? firstTargets.reduce((s, a) => s + a.y, 0) / firstTargets.length
-            : centerY;
-        const sharedLayout = computeSideBranchOffsets(sharedInItems, 'left', midSharedY, 'normal');
-
-        sharedIn.forEach((sw, idx) => {
-            const targets = targetAnchorsBySw[idx];
-            if (!targets || targets.length === 0) return;
-            const branchY = sharedIn.length === 1 ? midSharedY : sharedLayout.ys[idx];
-            const minEdgeX = Math.min(...targets.map((t) => t.x));
-            const kneeX = minEdgeX - 72;
-            const endX = minEdgeX - 168;
-
-            drawSharedLeftBranch(targets, kneeX, endX, branchY, sw.row, jointCodes, collectCctHover, isExport);
+        const sharedRoutesIn = computeClusterSharedWireRoutes(comp, jointPositions, jointMetricLookup, true);
+        sharedRoutesIn.forEach((rt) => {
+            const { sw, anchors, branchY, kneeX, endX } = rt;
+            drawSharedLeftBranch(anchors, kneeX, endX, branchY, sw.row, jointCodes, collectCctHover, isExport);
 
             const txtW = measureTextWidthPx(sw.row.termF, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
@@ -4757,30 +5201,10 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 
     // 7. Shared Multi-Terminal Comma Outgoing Wires (e.g., J8,J9 -> 44 in 1 section)
     if (sharedOut.length > 0) {
-        const sourceAnchorsBySw = sharedOut.map((sw) =>
-            sw.joints
-                .map((jc) => {
-                    const p = jointPositions[jc];
-                    const jm = jointMetricLookup[jc];
-                    return p && jm ? { x: p.x + jm.jointBoxW / 2, y: p.y, colX: p.x, halfBoxW: jm.jointBoxW / 2 } : null;
-                })
-                .filter(Boolean)
-        );
-        const firstSources = sourceAnchorsBySw[0] || [];
-        const midSharedY = firstSources.length > 0
-            ? firstSources.reduce((s, a) => s + a.y, 0) / firstSources.length
-            : centerY;
-        const sharedLayout = computeSideBranchOffsets(sharedOutItems, 'right', midSharedY, 'normal');
-
-        sharedOut.forEach((sw, idx) => {
-            const sources = sourceAnchorsBySw[idx];
-            if (!sources || sources.length === 0) return;
-            const branchY = sharedOut.length === 1 ? midSharedY : sharedLayout.ys[idx];
-            const maxEdgeX = Math.max(...sources.map((s) => s.x));
-            const kneeX = maxEdgeX + 72;
-            const endX = maxEdgeX + 168;
-
-            drawSharedRightBranch(sources, kneeX, endX, branchY, sw.row, jointCodes, collectCctHover, isExport);
+        const sharedRoutesOut = computeClusterSharedWireRoutes(comp, jointPositions, jointMetricLookup, false);
+        sharedRoutesOut.forEach((rt) => {
+            const { sw, anchors, branchY, kneeX, endX } = rt;
+            drawSharedRightBranch(anchors, kneeX, endX, branchY, sw.row, jointCodes, collectCctHover, isExport);
 
             const txtW = measureTextWidthPx(sw.row.termR, '500 12px "Inter", -apple-system, BlinkMacSystemFont, sans-serif');
             if (collectSearchable) {
@@ -4816,11 +5240,16 @@ function renderClusterToCanvas(layout, showDoubleBox, jointCodes, collectSearcha
 }
 
 function getRowSwapAnimState(rowId) {
-    if (!appState.activeSwapAnim || !rowId || appState.activeSwapAnim.rowId !== rowId) {
+    const anim = appState.activeSwapAnim;
+    if (!anim || !rowId) {
         return null;
     }
-    const elapsed = performance.now() - appState.activeSwapAnim.startTime;
-    const dur = Math.max(1, appState.activeSwapAnim.duration || 480);
+    const matchesRow = anim.rowId === rowId || (anim.rowIds && anim.rowIds.has(rowId));
+    if (!matchesRow) {
+        return null;
+    }
+    const elapsed = performance.now() - anim.startTime;
+    const dur = Math.max(1, anim.duration || 480);
     const t = Math.min(1, Math.max(0, elapsed / dur));
     const ease = 1 - Math.pow(1 - t, 3);
     return {
@@ -5599,18 +6028,27 @@ function drawGrid(width, height) {
 
 function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes, collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
-    drawColoredWirePath([[endX, branchY], [kneeX, branchY]], row.wireColor, 2.2);
+    const anim = !isExport ? getRowSwapAnimState(row?.id) : null;
+    const slideShift = anim ? Math.round(anim.slideFactor * 84) : 0;
+    const animKneeX = kneeX + Math.round(slideShift * 0.45);
+    const animEndX = endX + slideShift;
+
+    ctx.save();
+    if (anim) {
+        ctx.globalAlpha = 0.45 + 0.55 * anim.ease;
+    }
+    drawColoredWirePath([[animEndX, branchY], [animKneeX, branchY]], row.wireColor, anim ? 2.8 : 2.2);
     targets.forEach((t) => {
-        drawColoredWirePath([[kneeX, branchY], [t.x, t.y]], row.wireColor, 2.2);
+        drawColoredWirePath([[animKneeX, branchY], [t.x, t.y]], row.wireColor, anim ? 2.8 : 2.2);
     });
 
     const pointLabel = (row.from && !jointCodes.has(row.from)) ? row.from : '';
     if (pointLabel) {
-        drawPointCircle(endX + 14, branchY - 15, pointLabel);
+        drawPointCircle(animEndX + 14, branchY - 15, pointLabel);
     }
 
     const leftText = (row.termF || '').trim();
-    const textX = endX - 18;
+    const textX = animEndX - 18;
     if (leftText) {
         const lines = leftText.split('\n');
         const totalHeight = lines.length * 15;
@@ -5641,7 +6079,7 @@ function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes, co
         renderCctLabelWithCompletion({
             row,
             side: 'left',
-            boxX: endX - 54,
+            boxX: animEndX - 54,
             boxY: branchY - 12,
             boxW: 38,
             boxH: 24,
@@ -5650,22 +6088,32 @@ function drawSharedLeftBranch(targets, kneeX, endX, branchY, row, jointCodes, co
             drawContentFn: null
         });
     }
+    ctx.restore();
 }
 
 function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes, collectCctHover = null, isExport = false) {
     const pal = getCanvasThemePalette();
-    drawColoredWirePath([[kneeX, branchY], [endX, branchY]], row.wireColor, 2.2);
+    const anim = !isExport ? getRowSwapAnimState(row?.id) : null;
+    const slideShift = anim ? Math.round(anim.slideFactor * 84) : 0;
+    const animKneeX = kneeX - Math.round(slideShift * 0.45);
+    const animEndX = endX - slideShift;
+
+    ctx.save();
+    if (anim) {
+        ctx.globalAlpha = 0.45 + 0.55 * anim.ease;
+    }
+    drawColoredWirePath([[animKneeX, branchY], [animEndX, branchY]], row.wireColor, anim ? 2.8 : 2.2);
     sources.forEach((s) => {
-        drawColoredWirePath([[s.x, s.y], [kneeX, branchY]], row.wireColor, 2.2);
+        drawColoredWirePath([[s.x, s.y], [animKneeX, branchY]], row.wireColor, anim ? 2.8 : 2.2);
     });
 
     const pointLabel = (row.to && !jointCodes.has(row.to)) ? row.to : '';
     if (pointLabel) {
-        drawPointCircle(endX - 14, branchY - 15, pointLabel);
+        drawPointCircle(animEndX - 14, branchY - 15, pointLabel);
     }
 
     const rightText = (row.termR || '').trim();
-    const textX = endX + 18;
+    const textX = animEndX + 18;
     if (rightText) {
         const lines = rightText.split('\n');
         const totalHeight = lines.length * 15;
@@ -5696,7 +6144,7 @@ function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes, c
         renderCctLabelWithCompletion({
             row,
             side: 'right',
-            boxX: endX + 16,
+            boxX: animEndX + 16,
             boxY: branchY - 12,
             boxW: 38,
             boxH: 24,
@@ -5705,17 +6153,18 @@ function drawSharedRightBranch(sources, kneeX, endX, branchY, row, jointCodes, c
             drawContentFn: null
         });
     }
+    ctx.restore();
 }
 
-function drawJointNode(x, y, joint, customBoxW) {
+function drawJointNode(x, y, joint, customBoxW, customBoxH = 22) {
     const pal = getCanvasThemePalette();
     const boxW = customBoxW || getJointBoxWidth(joint);
-    const boxH = 22;
+    const boxH = customBoxH || 22;
 
     ctx.save();
 
     // Joint Circle Badge above box (e.g., J43, J4, J1)
-    const circleY = y - 24;
+    const circleY = y - (boxH / 2 + 13);
     const radius = joint.code.length > 2 ? 13 : 11;
     ctx.beginPath();
     ctx.arc(x, circleY, radius, 0, Math.PI * 2);
@@ -6607,9 +7056,9 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
 
         // 6. Center Joint Node (Badge Circle + Vertical Stub + Terminal Box + Spec)
         const boxWNode = jm.jointBoxW;
-        const boxHNode = 22;
+        const boxHNode = layout.jointBoxHMap?.[jCode] || 22;
         const badgeR = joint.code.length > 2 ? 13 : 11;
-        const badgeY = jY - 24;
+        const badgeY = jY - (boxHNode / 2 + 13);
 
         builder.addLine(centerX, jY - boxHNode / 2, centerX, badgeY + badgeR, { strokeHex: '0F172A', strokePt: 1.3 });
         builder.addEllipse(centerX, badgeY, badgeR, {
@@ -6653,30 +7102,10 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
 
     // 7. Shared Multi-Terminal Comma Incoming Branches (e.g. 44 -> J8,J9)
     if (sharedIn.length > 0) {
-        const targetAnchorsBySw = sharedIn.map((sw) =>
-            sw.joints
-                .map((jc) => {
-                    const p = jointPositions[jc];
-                    const jm = jointMetricLookup[jc];
-                    return p && jm ? { x: p.x - jm.jointBoxW / 2, y: p.y } : null;
-                })
-                .filter(Boolean)
-        );
-        const firstTargets = targetAnchorsBySw[0] || [];
-        const midSharedY = firstTargets.length > 0
-            ? firstTargets.reduce((s, a) => s + a.y, 0) / firstTargets.length
-            : centerY;
-        const sharedLayout = computeSideBranchOffsets(sharedInItems, 'left', midSharedY, 'normal');
-
-        sharedIn.forEach((sw, idx) => {
-            const targets = targetAnchorsBySw[idx];
-            if (!targets || targets.length === 0) return;
-            const branchY = sharedIn.length === 1 ? midSharedY : sharedLayout.ys[idx];
-            const minEdgeX = Math.min(...targets.map((t) => t.x));
-            const kneeX = minEdgeX - 72;
-            const endX = minEdgeX - 168;
-
-            targets.forEach((t) => {
+        const sharedRoutesIn = computeClusterSharedWireRoutes(comp, jointPositions, jointMetricLookup, true);
+        sharedRoutesIn.forEach((rt) => {
+            const { sw, anchors, branchY, kneeX, endX } = rt;
+            anchors.forEach((t) => {
                 builder.addColoredWire([[t.x, t.y], [kneeX, branchY]], sw.row.wireColor, 1.8);
             });
             builder.addColoredWire([[kneeX, branchY], [endX, branchY]], sw.row.wireColor, 1.8);
@@ -6690,30 +7119,10 @@ function renderClusterToExcelDrawing(builder, layout, jointCodes) {
 
     // 8. Shared Multi-Terminal Comma Outgoing Branches (e.g. J8,J9 -> 44)
     if (sharedOut.length > 0) {
-        const sourceAnchorsBySw = sharedOut.map((sw) =>
-            sw.joints
-                .map((jc) => {
-                    const p = jointPositions[jc];
-                    const jm = jointMetricLookup[jc];
-                    return p && jm ? { x: p.x + jm.jointBoxW / 2, y: p.y } : null;
-                })
-                .filter(Boolean)
-        );
-        const firstSources = sourceAnchorsBySw[0] || [];
-        const midSharedY = firstSources.length > 0
-            ? firstSources.reduce((s, a) => s + a.y, 0) / firstSources.length
-            : centerY;
-        const sharedLayout = computeSideBranchOffsets(sharedOutItems, 'right', midSharedY, 'normal');
-
-        sharedOut.forEach((sw, idx) => {
-            const sources = sourceAnchorsBySw[idx];
-            if (!sources || sources.length === 0) return;
-            const branchY = sharedOut.length === 1 ? midSharedY : sharedLayout.ys[idx];
-            const maxEdgeX = Math.max(...sources.map((s) => s.x));
-            const kneeX = maxEdgeX + 72;
-            const endX = maxEdgeX + 168;
-
-            sources.forEach((s) => {
+        const sharedRoutesOut = computeClusterSharedWireRoutes(comp, jointPositions, jointMetricLookup, false);
+        sharedRoutesOut.forEach((rt) => {
+            const { sw, anchors, branchY, kneeX, endX } = rt;
+            anchors.forEach((s) => {
                 builder.addColoredWire([[s.x, s.y], [kneeX, branchY]], sw.row.wireColor, 1.8);
             });
             builder.addColoredWire([[kneeX, branchY], [endX, branchY]], sw.row.wireColor, 1.8);
@@ -8724,6 +9133,22 @@ function bindEvents() {
                         }
                     }
                 },
+                W: {
+                    type: 'action',
+                    label: 'Switch 1 Section Joint Aktif',
+                    run: () => {
+                        let secCode = appState.selectedSectionCode;
+                        if (!secCode && appState.selectedRowId) {
+                            const tr = document.querySelector(`#cctTableBody tr[data-row-id="${appState.selectedRowId}"]`);
+                            secCode = tr?.dataset.groupCode || null;
+                        }
+                        if (secCode) {
+                            switchSectionFromTo(secCode);
+                        } else {
+                            showToast('PILIH SECTION JOINT DULU UNTUK SWITCH');
+                        }
+                    }
+                },
                 D: {
                     type: 'action',
                     label: 'Hapus Baris Aktif',
@@ -8801,6 +9226,7 @@ function bindEvents() {
                 { desc: 'Tambah Wire Mid-Strip', keys: ['Alt', 'C', 'M'] },
                 { desc: 'Tambah Baris CCT', keys: ['Alt', 'C', 'R'] },
                 { desc: 'Switch From ↔ To baris aktif', keys: ['Alt', 'C', 'S'] },
+                { desc: 'Switch From ↔ To 1 Section Joint sekaligus', keys: ['Alt', 'C', 'W'] },
                 { desc: 'Hapus baris aktif', keys: ['Alt', 'C', 'D'] }
             ]
         },
@@ -9244,6 +9670,10 @@ function bindEvents() {
                     syncTableSearchHighlights();
                     syncTableSelectionHighlights(false);
                     saveWorkspaceToStorage();
+                    return;
+                }
+                if (btn.dataset.groupSwitch) {
+                    switchSectionFromTo(btn.dataset.groupSwitch);
                     return;
                 }
                 if (btn.dataset.groupLocate) {

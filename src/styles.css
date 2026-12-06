@@ -1273,6 +1273,12 @@ html[data-theme="blueprint"] .btn-tool.btn-clear-marks.has-marks svg {
     color: #ffffff;
 }
 
+.btn-group-switch {
+    color: var(--mac-accent);
+    border-color: rgba(0, 122, 255, 0.35);
+    font-weight: 600;
+}
+
 .td-center {
     text-align: center;
     padding: 0;
