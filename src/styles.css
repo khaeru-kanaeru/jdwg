@@ -2285,6 +2285,330 @@ html[data-theme="blueprint"] .btn-tool.btn-clear-marks.has-marks svg {
     color: var(--mac-ink-muted);
 }
 
+/* Batch Convert Excel -> .ejd Modal */
+.batch-convert-modal {
+    max-width: 720px;
+    max-height: 86vh;
+}
+
+.batch-modal-header {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.batch-modal-header code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background-color: var(--mac-bg-subtle);
+    color: var(--mac-ink-primary);
+}
+
+.batch-dropzone {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1.5px dashed var(--mac-border-strong);
+    border-radius: 10px;
+    background-color: var(--mac-bg-surface);
+    cursor: pointer;
+    transition: border-color 0.16s var(--mac-ease), background-color 0.16s var(--mac-ease), box-shadow 0.16s var(--mac-ease);
+}
+
+.batch-dropzone:hover,
+.batch-dropzone:focus-visible {
+    border-color: var(--mac-accent);
+    background-color: var(--mac-accent-soft);
+    outline: none;
+}
+
+.batch-dropzone.is-dragover {
+    border-color: var(--mac-accent);
+    background-color: var(--mac-accent-soft);
+    box-shadow: 0 0 0 3px var(--mac-accent-ring);
+}
+
+.batch-dropzone-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background-color: var(--mac-accent-soft);
+    color: var(--mac-accent);
+}
+
+.batch-dropzone-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.batch-dropzone-title {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--mac-ink-primary);
+}
+
+.batch-dropzone-hint {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: var(--mac-ink-secondary);
+    line-height: 1.38;
+}
+
+.batch-select-btn {
+    flex-shrink: 0;
+}
+
+.batch-summary-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background-color: var(--mac-bg-subtle);
+    border: 1px solid var(--mac-border);
+}
+
+.batch-summary-pills {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.batch-stat-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    background-color: var(--mac-bg-surface);
+    border: 1px solid var(--mac-border);
+    color: var(--mac-ink-secondary);
+}
+
+.batch-stat-pill.is-done {
+    background-color: rgba(22, 163, 74, 0.14);
+    border-color: rgba(22, 163, 74, 0.35);
+    color: #15803d;
+}
+
+html[data-theme="black"] .batch-stat-pill.is-done,
+html[data-theme="green"] .batch-stat-pill.is-done,
+html[data-theme="blueprint"] .batch-stat-pill.is-done {
+    color: #4ade80;
+}
+
+.batch-stat-pill.is-error {
+    background-color: var(--mac-destructive-soft);
+    border-color: rgba(217, 45, 32, 0.32);
+    color: var(--mac-destructive);
+}
+
+.batch-progress-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.batch-file-list {
+    flex: 1;
+    min-height: 150px;
+    max-height: 330px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 4px 2px 0;
+}
+
+.batch-empty-state {
+    padding: 28px 16px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--mac-ink-muted);
+    background-color: var(--mac-bg-surface);
+    border: 1px solid var(--mac-border);
+    border-radius: 9px;
+}
+
+.batch-file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background-color: var(--mac-bg-surface);
+    border: 1px solid var(--mac-border);
+    transition: border-color 0.15s var(--mac-ease), background-color 0.15s var(--mac-ease);
+}
+
+.batch-file-item.is-processing {
+    border-color: var(--mac-accent);
+    background-color: var(--mac-accent-soft);
+}
+
+.batch-file-item.is-error {
+    border-color: rgba(217, 45, 32, 0.35);
+    background-color: var(--mac-destructive-soft);
+}
+
+.batch-file-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.batch-file-names {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 12px;
+}
+
+.batch-file-src {
+    font-weight: 600;
+    color: var(--mac-ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+}
+
+.batch-file-arrow {
+    color: var(--mac-ink-muted);
+    font-size: 11px;
+}
+
+.batch-file-out {
+    font-weight: 600;
+    color: var(--mac-accent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+}
+
+.batch-file-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--mac-ink-secondary);
+}
+
+.batch-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background-color: var(--mac-bg-subtle);
+    border: 1px solid var(--mac-border);
+    color: var(--mac-ink-secondary);
+}
+
+.batch-tag.is-size {
+    color: var(--mac-ink-primary);
+}
+
+.batch-error-msg {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--mac-destructive);
+}
+
+.batch-file-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.batch-status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background-color: var(--mac-bg-subtle);
+    color: var(--mac-ink-secondary);
+}
+
+.batch-status-badge.is-processing {
+    background-color: var(--mac-accent-soft);
+    color: var(--mac-accent);
+}
+
+.batch-status-badge.is-done {
+    background-color: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+}
+
+html[data-theme="black"] .batch-status-badge.is-done,
+html[data-theme="green"] .batch-status-badge.is-done,
+html[data-theme="blueprint"] .batch-status-badge.is-done {
+    color: #4ade80;
+}
+
+.batch-status-badge.is-error {
+    background-color: var(--mac-destructive-soft);
+    color: var(--mac-destructive);
+}
+
+.batch-btn-mini {
+    height: 25px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid var(--mac-border-strong);
+    background-color: var(--mac-bg-subtle);
+    color: var(--mac-ink-primary);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.batch-btn-mini:hover {
+    background-color: var(--mac-accent-soft);
+    border-color: var(--mac-accent);
+    color: var(--mac-accent);
+}
+
+.batch-modal-actions {
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+
+.batch-actions-left,
+.batch-actions-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
 /* Reduced Motion Respect */
 @media (prefers-reduced-motion: reduce) {
     *,

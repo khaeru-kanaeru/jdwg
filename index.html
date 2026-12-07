@@ -35,6 +35,7 @@
 
         <div class="topbar-actions">
             <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv,.ejd" class="hidden-input">
+            <input type="file" id="batchExcelFileInput" accept=".xlsx,.xls,.csv" multiple class="hidden-input">
             <div class="toolbar-group">
                 <button type="button" id="btnTemplateXls" class="btn-tool" title="Download Template Excel">
                     <i data-lucide="file-spreadsheet" class="icon-sm"></i>
@@ -43,6 +44,10 @@
                 <button type="button" id="btnImportXls" class="btn-tool" title="Unggah File Excel / CSV / .ejd">
                     <i data-lucide="upload" class="icon-sm"></i>
                     <span class="btn-label-md">Import</span>
+                </button>
+                <button type="button" id="btnBatchEjd" class="btn-tool" title="Batch Convert Banyak File Excel (PPCS/JOINT/Sheet1) ke .ejd (Alt+U)">
+                    <i data-lucide="layers" class="icon-sm"></i>
+                    <span class="btn-label-md">Batch .ejd</span>
                 </button>
             </div>
             <span class="topbar-divider" aria-hidden="true"></span>
@@ -260,6 +265,10 @@
                                 <i data-lucide="upload" class="icon-sm"></i>
                                 <span>Import Excel / .ejd</span>
                             </button>
+                            <button type="button" id="btnEmptyBatchEjd" class="btn-tool">
+                                <i data-lucide="layers" class="icon-sm"></i>
+                                <span>Batch → .ejd</span>
+                            </button>
                             <button type="button" id="btnEmptySample" class="btn-tool">
                                 <i data-lucide="sparkles" class="icon-sm"></i>
                                 <span>Load Sample</span>
@@ -345,6 +354,71 @@
             </div>
             <div class="mac-modal-actions">
                 <button type="button" id="btnCancelImportModal" class="btn-tool">Batalkan Import</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Batch Convert Excel (PPCS / JOINT / Sheet1) -> .ejd Modal -->
+    <div id="batchConvertBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="batchConvertTitle">
+        <div class="mac-modal batch-convert-modal">
+            <div class="mac-modal-header batch-modal-header">
+                <div>
+                    <h2 id="batchConvertTitle" class="mac-modal-title">Batch Convert Excel → .ejd</h2>
+                    <p class="mac-modal-subtitle">Unggah banyak file Excel / CSV sekaligus (auto-detect sheet <strong>PPCS</strong>, <strong>JOINT</strong>, atau <strong>Sheet 1</strong>) menjadi file <code>.ejd</code> ringkas.</p>
+                </div>
+                <button type="button" id="btnCloseBatchModalX" class="btn-vp" title="Tutup (Esc)">×</button>
+            </div>
+
+            <div id="batchDropzone" class="batch-dropzone" tabindex="0" role="button" aria-label="Area drag and drop atau pilih banyak file Excel dan CSV">
+                <div class="batch-dropzone-icon" aria-hidden="true">
+                    <i data-lucide="folder-up" class="icon-md"></i>
+                </div>
+                <div class="batch-dropzone-copy">
+                    <p class="batch-dropzone-title">Tarik &amp; lepas banyak file di sini, atau klik pilih file</p>
+                    <p class="batch-dropzone-hint">Mendukung multi-file <strong>.xlsx</strong>, <strong>.xls</strong>, dan <strong>.csv</strong> sekaligus tanpa mengubah drawing yang sedang dibuka</p>
+                </div>
+                <button type="button" id="btnBatchSelectFiles" class="btn-export batch-select-btn">
+                    <i data-lucide="upload" class="icon-sm"></i>
+                    <span>Pilih Banyak File</span>
+                </button>
+            </div>
+
+            <div id="batchSummaryBar" class="batch-summary-bar hidden">
+                <div class="batch-summary-pills">
+                    <span id="batchStatTotal" class="batch-stat-pill">Total: 0</span>
+                    <span id="batchStatDone" class="batch-stat-pill is-done">Selesai: 0</span>
+                    <span id="batchStatError" class="batch-stat-pill is-error hidden">Gagal: 0</span>
+                    <span id="batchStatBytes" class="batch-stat-pill font-mono-tech">Ukuran: 0 B</span>
+                </div>
+                <div id="batchProgressWrap" class="batch-progress-wrap hidden">
+                    <div class="import-progress-meta">
+                        <span id="batchProgressLabel" class="import-progress-pages">Menyiapkan konversi...</span>
+                        <span id="batchProgressPercent" class="import-progress-pct font-mono-tech">0%</span>
+                    </div>
+                    <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="batchProgressBarTrack">
+                        <div id="batchProgressFill" class="import-progress-fill" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="batchFileList" class="batch-file-list">
+                <div class="batch-empty-state">
+                    Belum ada file dipilih. Anda dapat mengunggah puluhan file PPCS / JOINT / Sheet 1 sekaligus dalam sekali upload.
+                </div>
+            </div>
+
+            <div class="mac-modal-actions batch-modal-actions">
+                <div class="batch-actions-left">
+                    <button type="button" id="btnBatchClearList" class="btn-tool hidden">Bersihkan Daftar</button>
+                    <button type="button" id="btnBatchCancel" class="btn-tool btn-destructive hidden">Batalkan Proses</button>
+                </div>
+                <div class="batch-actions-right">
+                    <button type="button" id="btnCloseBatchModal" class="btn-tool">Tutup</button>
+                    <button type="button" id="btnBatchDownloadZip" class="btn-export" disabled>
+                        <i data-lucide="folder-archive" class="icon-sm"></i>
+                        <span id="batchDownloadZipLabel">Download Semua (.zip)</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>

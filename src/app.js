@@ -25,6 +25,7 @@ const appState = {
     selectedRowId: null,
     hitTargets: [],
     importJobId: 0,
+    batchJobId: 0,
     sectionMode: 'merge', // 'merge' | 'split-all'
     bridgeAlign: 'top', // 'top' | 'middle' | 'bottom'
     theme: 'white', // 'white' | 'black' | 'green' | 'blueprint'
@@ -773,7 +774,8 @@ function assignJointSideText(tokens, rawText, ensureFn, isExplicit, meta = null,
     });
 }
 
-function parseTableModel() {
+function parseTableModel(rowsInput = appState.rows, modeOverride = null) {
+    const sourceRows = Array.isArray(rowsInput) ? rowsInput : appState.rows;
     const jointsMap = new Map();
     const wireRows = [];
     let currentContextJointCode = null;
@@ -818,7 +820,7 @@ function parseTableModel() {
     }
 
     // Pass 1: Identify explicit Joint Centers (From === To) vs Self-Loop CCTs (From === To with wire/CCT data)
-    appState.rows.forEach((rawRow) => {
+    sourceRows.forEach((rawRow) => {
         const row = normalizeAndSwapJointTerminal(rawRow);
         const f = (row.from || '').trim().toUpperCase();
         const t = (row.to || '').trim().toUpperCase();
@@ -900,7 +902,7 @@ function parseTableModel() {
     // Track section grouping mode:
     // - 'merge': combine comma joints (J8,J9) and bridged joints (J1 -> J2)
     // - 'split-all': separate all joints including bridges (FROM J1 - TO J2 becomes TO J2 / FROM J1 branch)
-    const sectionMode = appState.sectionMode === 'split-all' ? 'split-all' : 'merge';
+    const sectionMode = (modeOverride || appState.sectionMode) === 'split-all' ? 'split-all' : 'merge';
     const mergeComma = sectionMode === 'merge';
     const splitBridges = sectionMode === 'split-all';
     const commaSectionPairs = [];
@@ -1980,7 +1982,7 @@ function hideImportProgressModal() {
     if (backdrop) backdrop.classList.add('hidden');
 }
 
-async function parseCsvToMatrixChunked(text, jobId, onProgress = null) {
+async function parseCsvToMatrixChunked(text, jobId, onProgress = null, isCancelledFn = null) {
     const rows = [];
     let cur = [];
     let val = '';
@@ -2021,7 +2023,8 @@ async function parseCsvToMatrixChunked(text, jobId, onProgress = null) {
 
         if (i >= nextYield) {
             nextYield += chunkChars;
-            if (jobId !== appState.importJobId) return null;
+            const isCancelled = typeof isCancelledFn === 'function' ? isCancelledFn(jobId) : (jobId !== appState.importJobId);
+            if (isCancelled) return null;
             if (typeof onProgress === 'function') onProgress(i / Math.max(1, len));
             await yieldToMain(0);
         }
@@ -2663,7 +2666,7 @@ function parseSpreadsheetSingleRow(rowCells, layout) {
 }
 
 async function parseSpreadsheetMatrixToRows(matrix, options = {}) {
-    const { isClipboardPaste = false, jobId = null } = options;
+    const { isClipboardPaste = false, jobId = null, isCancelled = null } = options;
     if (!Array.isArray(matrix) || matrix.length === 0) {
         return { rows: [], formatLabel: '', hasJDwgCol: false, headerMissing: true };
     }
@@ -2676,7 +2679,8 @@ async function parseSpreadsheetMatrixToRows(matrix, options = {}) {
     const parsedRows = [];
     for (let r = layout.startRowIdx; r < matrix.length; r++) {
         if (jobId !== null && (r - layout.startRowIdx) % 80 === 0) {
-            if (jobId !== appState.importJobId) {
+            const cancelled = typeof isCancelled === 'function' ? isCancelled(jobId) : (jobId !== appState.importJobId);
+            if (cancelled) {
                 return { rows: [], formatLabel: layout.formatLabel, hasJDwgCol: layout.jDwgIdx !== -1, cancelled: true };
             }
             await yieldToMain(0);
@@ -3104,7 +3108,8 @@ function naturalJointCompare(a, b) {
     return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
-function getGroupedTableRows(jointsList, jointCodes, clusters = []) {
+function getGroupedTableRows(jointsList, jointCodes, clusters = [], rowsInput = appState.rows) {
+    const sourceRows = Array.isArray(rowsInput) ? rowsInput : appState.rows;
     const jointsLookup = new Map(jointsList.map((j) => [j.code, j]));
     const jointToSection = new Map();
     const sectionInfo = new Map();
@@ -3124,7 +3129,7 @@ function getGroupedTableRows(jointsList, jointCodes, clusters = []) {
     const groupsMap = new Map();
     let currentExplicitContext = null;
 
-    appState.rows.forEach((row) => {
+    sourceRows.forEach((row) => {
         const f = (row.from || '').trim().toUpperCase();
         const t = (row.to || '').trim().toUpperCase();
         const fTokens = splitEndpointTokens(f);
@@ -8128,7 +8133,8 @@ function trimCompactTuple(arr) {
     return arr.slice(0, end);
 }
 
-function buildCompactEjdPayload() {
+function buildCompactEjdPayload(sourceState = null) {
+    const src = sourceState || appState;
     const st = [''];
     const stMap = new Map([['', 0]]);
     const intern = (val) => {
@@ -8154,7 +8160,7 @@ function buildCompactEjdPayload() {
         return trimmed.length > 0 ? trimmed : 0;
     };
 
-    const compactRows = (appState.rows || []).map((r) => trimCompactTuple([
+    const compactRows = (src.rows || []).map((r) => trimCompactTuple([
         intern(r.termF || ''),
         intern(r.from || ''),
         intern(r.to || ''),
@@ -8167,25 +8173,25 @@ function buildCompactEjdPayload() {
     ]));
 
     let compactTpl = 0;
-    if (appState.ppcsTemplate && Array.isArray(appState.ppcsTemplate.headers)) {
-        const tSheet = intern(appState.ppcsTemplate.sheetName || 'PPCS');
-        const tHeaders = appState.ppcsTemplate.headers.map((h) => intern(h));
-        const tBanner = (appState.ppcsTemplate.bannerRows || []).map((br) => {
+    if (src.ppcsTemplate && Array.isArray(src.ppcsTemplate.headers)) {
+        const tSheet = intern(src.ppcsTemplate.sheetName || 'PPCS');
+        const tHeaders = src.ppcsTemplate.headers.map((h) => intern(h));
+        const tBanner = (src.ppcsTemplate.bannerRows || []).map((br) => {
             const rowIds = Array.isArray(br) ? trimCompactTuple(br.map((c) => intern(c))) : [];
             return rowIds;
         });
         compactTpl = [tSheet, tHeaders, tBanner];
     }
 
-    const collapsed = Array.from(appState.collapsedGroups || []);
+    const collapsed = Array.from(src.collapsedGroups || []);
 
     return trimCompactTuple([
         1, // format version
-        appState.dwgName || '',
-        appState.theme || 'white',
-        appState.sectionMode === 'split-all' ? 1 : 0,
-        appState.bridgeAlign === 'middle' ? 1 : (appState.bridgeAlign === 'bottom' ? 2 : 0),
-        appState.showGrid === false ? 0 : 1,
+        src.dwgName || '',
+        src.theme || 'white',
+        src.sectionMode === 'split-all' ? 1 : 0,
+        src.bridgeAlign === 'middle' ? 1 : (src.bridgeAlign === 'bottom' ? 2 : 0),
+        src.showGrid === false ? 0 : 1,
         collapsed,
         compactTpl,
         st,
@@ -8259,8 +8265,8 @@ function hydrateCompactEjdPayload(rawArr) {
     };
 }
 
-async function encodeCompactEjdBytes() {
-    const payload = buildCompactEjdPayload();
+async function encodeCompactEjdBytes(sourceState = null) {
+    const payload = buildCompactEjdPayload(sourceState);
     const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
 
     if (typeof CompressionStream === 'function') {
@@ -8411,6 +8417,518 @@ async function importEjdFileBytes(bytes, fileName = '', fallbackDwgName = '') {
 
     const completedCount = appState.rows.filter((r) => Boolean(r.completed)).length;
     showToast(`OPENED ${fileName || '.EJD'} (${appState.rows.length} CCT · ${completedCount} COMPLETE · ${formatByteSize(bytes.length)})`);
+}
+
+// ==========================================
+// BATCH EXCEL (PPCS / JOINT / SHEET1) -> .EJD CONVERTER
+// ==========================================
+const batchConvertState = {
+    items: [],
+    isRunning: false,
+    progressPct: 0,
+    progressText: ''
+};
+
+function readFileContentPromise(file, mode = 'arraybuffer') {
+    if (mode === 'text' && typeof file.text === 'function') {
+        return file.text();
+    }
+    if (mode !== 'text' && typeof file.arrayBuffer === 'function') {
+        return file.arrayBuffer();
+    }
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target.result);
+        reader.onerror = () => reject(reader.error || new Error('Gagal membaca file'));
+        if (mode === 'text') reader.readAsText(file);
+        else reader.readAsArrayBuffer(file);
+    });
+}
+
+function dedupeBatchEjdFilename(baseName, usedLowerNamesSet) {
+    const cleanBase = sanitizeFilenameBase(baseName, '.ejd', 'Drawing');
+    let candidateBase = cleanBase;
+    let candidateName = `${candidateBase}.ejd`;
+    let suffix = 2;
+    while (usedLowerNamesSet.has(candidateName.toLowerCase())) {
+        candidateBase = `${cleanBase} (${suffix})`;
+        candidateName = `${candidateBase}.ejd`;
+        suffix++;
+    }
+    usedLowerNamesSet.add(candidateName.toLowerCase());
+    return {
+        dwgName: cleanBase,
+        outputName: candidateName
+    };
+}
+
+function getBatchSheetPriorityList(workbook) {
+    const names = Array.isArray(workbook?.SheetNames) ? workbook.SheetNames : [];
+    if (names.length === 0) return [];
+
+    const primary = selectWorkbookTargetSheet(workbook)?.sheetName;
+    const scoreName = (name) => {
+        const up = String(name || '').trim().toUpperCase();
+        if (name === primary) return 0;
+        if (up === 'JOINT') return 1;
+        if (/(?:^|[\s_\-.])JOINT(?:$|[\s_\-.])/i.test(up)) return 2;
+        if (up === 'PPCS') return 3;
+        if (/(?:^|[\s_\-.])PPCS(?:$|[\s_\-.])/i.test(up)) return 4;
+        if (/^SHEET\s*1$/i.test(up)) return 5;
+        return 6;
+    };
+
+    return [...names].sort((a, b) => scoreName(a) - scoreName(b));
+}
+
+async function resolveWorkbookToParsedBatchData(workbook, jobId) {
+    const candidates = getBatchSheetPriorityList(workbook);
+    if (candidates.length === 0) {
+        return { error: 'Workbook tidak memiliki sheet' };
+    }
+
+    let firstValidLayoutInfo = null;
+    for (const sheetName of candidates) {
+        if (jobId !== appState.batchJobId) return { cancelled: true };
+        const ws = workbook.Sheets[sheetName];
+        if (!ws || !ws['!ref']) continue;
+
+        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        if (!Array.isArray(matrix) || matrix.length === 0) continue;
+
+        const layout = findSpreadsheetLayout(matrix, false);
+        if (!layout) continue;
+
+        const parsed = await parseSpreadsheetMatrixToRows(matrix, {
+            isClipboardPaste: false,
+            jobId,
+            isCancelled: (id) => id !== appState.batchJobId
+        });
+        if (parsed.cancelled) return { cancelled: true };
+
+        if (parsed.rows.length > 0) {
+            return {
+                sheetName,
+                matrix,
+                layout,
+                rows: parsed.rows,
+                formatLabel: parsed.formatLabel || layout.formatLabel || 'EXCEL'
+            };
+        }
+
+        if (!firstValidLayoutInfo) {
+            firstValidLayoutInfo = { sheetName, layout };
+        }
+    }
+
+    if (firstValidLayoutInfo) {
+        return {
+            error: firstValidLayoutInfo.layout.jDwgIdx !== -1
+                ? `Sheet "${firstValidLayoutInfo.sheetName}" tidak memiliki baris Joint / J-DWG valid`
+                : `Sheet "${firstValidLayoutInfo.sheetName}" kosong`
+        };
+    }
+
+    return { error: 'Header kolom FROM & TO tidak ditemukan (PPCS / JOINT / Sheet 1)' };
+}
+
+async function convertSingleBatchFile(file, usedLowerNamesSet, jobId, onSubProgress = null) {
+    const fileName = String(file?.name || 'Untitled');
+    const isCsv = /\.csv$/i.test(fileName);
+    const isExcel = /\.(xlsx|xls)$/i.test(fileName);
+
+    if (!isCsv && !isExcel) {
+        return { ok: false, error: 'Format tidak didukung (gunakan .xlsx, .xls, atau .csv)' };
+    }
+    if (isExcel && typeof XLSX === 'undefined') {
+        return { ok: false, error: 'Library Excel (XLSX) belum siap' };
+    }
+
+    const baseName = extractBaseNameFromFilename(fileName) || 'Drawing';
+    const { dwgName, outputName } = dedupeBatchEjdFilename(baseName, usedLowerNamesSet);
+
+    let resolvedSheetName = '';
+    let matrix = null;
+    let layout = null;
+    let parsedRows = [];
+    let formatLabel = '';
+
+    if (isCsv) {
+        if (typeof onSubProgress === 'function') onSubProgress('Membaca CSV...');
+        const text = await readFileContentPromise(file, 'text');
+        if (jobId !== appState.batchJobId) return { cancelled: true };
+
+        matrix = await parseCsvToMatrixChunked(
+            String(text || ''),
+            jobId,
+            null,
+            (id) => id !== appState.batchJobId
+        );
+        if (!matrix || jobId !== appState.batchJobId) return { cancelled: true };
+        if (matrix.length === 0) return { ok: false, error: 'File CSV kosong' };
+
+        layout = findSpreadsheetLayout(matrix, false);
+        if (!layout) {
+            return { ok: false, error: 'Header kolom FROM & TO tidak ditemukan' };
+        }
+        const parsed = await parseSpreadsheetMatrixToRows(matrix, {
+            isClipboardPaste: false,
+            jobId,
+            isCancelled: (id) => id !== appState.batchJobId
+        });
+        if (parsed.cancelled) return { cancelled: true };
+        if (parsed.rows.length === 0) {
+            return { ok: false, error: 'Tidak ada baris Joint / CCT yang valid' };
+        }
+        parsedRows = parsed.rows;
+        resolvedSheetName = 'CSV';
+        formatLabel = parsed.formatLabel || 'PPCS';
+    } else {
+        if (typeof onSubProgress === 'function') onSubProgress('Membuka Excel & mendeteksi sheet...');
+        const buf = await readFileContentPromise(file, 'arraybuffer');
+        if (jobId !== appState.batchJobId) return { cancelled: true };
+
+        const workbook = XLSX.read(new Uint8Array(buf), {
+            type: 'array',
+            cellStyles: false,
+            cellHTML: false,
+            cellFormula: false,
+            sheetStubs: false
+        });
+        const resolved = await resolveWorkbookToParsedBatchData(workbook, jobId);
+        if (resolved.cancelled) return { cancelled: true };
+        if (resolved.error) return { ok: false, error: resolved.error };
+
+        resolvedSheetName = resolved.sheetName;
+        matrix = resolved.matrix;
+        layout = resolved.layout;
+        parsedRows = resolved.rows;
+        formatLabel = resolved.formatLabel;
+    }
+
+    if (jobId !== appState.batchJobId) return { cancelled: true };
+    if (typeof onSubProgress === 'function') onSubProgress('Mengemas ke .ejd...');
+
+    const ppcsTemplate = extractPpcsTemplateFromMatrix(
+        matrix,
+        layout,
+        resolvedSheetName === 'CSV' ? 'PPCS' : (resolvedSheetName || 'PPCS')
+    );
+
+    const activeSectionMode = appState.sectionMode === 'split-all' ? 'split-all' : 'merge';
+    const fullModel = parseTableModel(parsedRows, activeSectionMode);
+    const groups = getGroupedTableRows(fullModel.jointsList, fullModel.jointCodes, fullModel.clusters, parsedRows);
+
+    const projectSnapshot = {
+        dwgName,
+        theme: appState.theme || 'white',
+        sectionMode: activeSectionMode,
+        bridgeAlign: ['top', 'middle', 'bottom'].includes(appState.bridgeAlign) ? appState.bridgeAlign : 'top',
+        showGrid: appState.showGrid !== false,
+        collapsedGroups: groups.map((g) => g.code),
+        ppcsTemplate,
+        rows: parsedRows
+    };
+
+    const ejdBytes = await encodeCompactEjdBytes(projectSnapshot);
+    if (jobId !== appState.batchJobId) return { cancelled: true };
+
+    return {
+        ok: true,
+        dwgName,
+        outputName,
+        sheetName: resolvedSheetName,
+        formatLabel,
+        rowCount: parsedRows.length,
+        sectionCount: groups.length,
+        ejdBytes,
+        byteLength: ejdBytes.length
+    };
+}
+
+function updateBatchConvertModalUI() {
+    const summaryBar = document.getElementById('batchSummaryBar');
+    const statTotal = document.getElementById('batchStatTotal');
+    const statDone = document.getElementById('batchStatDone');
+    const statError = document.getElementById('batchStatError');
+    const statBytes = document.getElementById('batchStatBytes');
+    const progressWrap = document.getElementById('batchProgressWrap');
+    const progressLabel = document.getElementById('batchProgressLabel');
+    const progressPct = document.getElementById('batchProgressPercent');
+    const progressFill = document.getElementById('batchProgressFill');
+    const progressTrack = document.getElementById('batchProgressBarTrack');
+    const listEl = document.getElementById('batchFileList');
+    const btnClear = document.getElementById('btnBatchClearList');
+    const btnCancel = document.getElementById('btnBatchCancel');
+    const btnDownloadZip = document.getElementById('btnBatchDownloadZip');
+    const zipLabel = document.getElementById('batchDownloadZipLabel');
+
+    const items = batchConvertState.items;
+    const totalCount = items.length;
+    const doneItems = items.filter((it) => it.status === 'done');
+    const errorCount = items.filter((it) => it.status === 'error').length;
+    const totalBytes = doneItems.reduce((acc, it) => acc + (it.byteLength || 0), 0);
+
+    if (summaryBar) summaryBar.classList.toggle('hidden', totalCount === 0);
+    if (statTotal) statTotal.textContent = `Total: ${totalCount}`;
+    if (statDone) statDone.textContent = `Selesai: ${doneItems.length}`;
+    if (statError) {
+        statError.textContent = `Gagal: ${errorCount}`;
+        statError.classList.toggle('hidden', errorCount === 0);
+    }
+    if (statBytes) statBytes.textContent = `Ukuran .ejd: ${formatByteSize(totalBytes)}`;
+
+    if (progressWrap) {
+        progressWrap.classList.toggle('hidden', !batchConvertState.isRunning && batchConvertState.progressPct === 0);
+    }
+    const clampedPct = Math.max(0, Math.min(100, Math.round(batchConvertState.progressPct || 0)));
+    if (progressLabel) progressLabel.textContent = batchConvertState.progressText || 'Menyiapkan...';
+    if (progressPct) progressPct.textContent = `${clampedPct}%`;
+    if (progressFill) progressFill.style.width = `${clampedPct}%`;
+    if (progressTrack) progressTrack.setAttribute('aria-valuenow', String(clampedPct));
+
+    if (btnClear) {
+        btnClear.classList.toggle('hidden', totalCount === 0 || batchConvertState.isRunning);
+    }
+    if (btnCancel) {
+        btnCancel.classList.toggle('hidden', !batchConvertState.isRunning);
+    }
+    if (btnDownloadZip) {
+        btnDownloadZip.disabled = batchConvertState.isRunning || doneItems.length === 0;
+    }
+    if (zipLabel) {
+        zipLabel.textContent = doneItems.length > 0
+            ? `Download Semua ZIP (${doneItems.length} .ejd)`
+            : 'Download Semua (.zip)';
+    }
+
+    if (!listEl) return;
+    if (totalCount === 0) {
+        listEl.innerHTML = `<div class="batch-empty-state">Belum ada file dipilih. Anda dapat mengunggah puluhan file PPCS / JOINT / Sheet 1 sekaligus dalam sekali upload.</div>`;
+        return;
+    }
+
+    listEl.innerHTML = items.map((it) => {
+        const statusClass = `is-${it.status}`;
+        const statusLabel = it.status === 'done'
+            ? 'Selesai'
+            : (it.status === 'processing'
+                ? 'Memproses...'
+                : (it.status === 'error' ? 'Gagal' : 'Menunggu'));
+
+        let metaHtml = '';
+        if (it.status === 'done') {
+            const sheetBadge = it.sheetName === 'CSV'
+                ? 'CSV'
+                : `Sheet: ${escapeHtml(it.sheetName || 'Sheet1')}`;
+            metaHtml = `
+                <div class="batch-file-meta">
+                    <span class="batch-tag">${sheetBadge}</span>
+                    <span class="batch-tag">${escapeHtml(it.formatLabel || 'EXCEL')}</span>
+                    <span>${it.rowCount} CCT · ${it.sectionCount} Sec</span>
+                    <span class="batch-tag is-size font-mono-tech">${escapeHtml(formatByteSize(it.byteLength))}</span>
+                </div>
+            `;
+        } else if (it.status === 'error') {
+            metaHtml = `<div class="batch-error-msg">${escapeHtml(it.error || 'Gagal mengkonversi file')}</div>`;
+        } else if (it.status === 'processing') {
+            metaHtml = `<div class="batch-file-meta"><span>${escapeHtml(it.detailText || 'Mendeteksi sheet...')}</span></div>`;
+        } else {
+            metaHtml = `<div class="batch-file-meta"><span class="font-mono-tech">${escapeHtml(formatByteSize(it.file?.size || 0))}</span></div>`;
+        }
+
+        const outArrowHtml = it.outputName
+            ? `<span class="batch-file-arrow">→</span><span class="batch-file-out font-mono-tech" title="${escapeHtml(it.outputName)}">${escapeHtml(it.outputName)}</span>`
+            : '';
+
+        const actionBtnsHtml = it.status === 'done'
+            ? `
+                <button type="button" class="batch-btn-mini" data-batch-open="${escapeHtml(it.id)}" title="Buka file .ejd ini ke Canvas">Buka</button>
+                <button type="button" class="batch-btn-mini" data-batch-dl="${escapeHtml(it.id)}" title="Unduh ${escapeHtml(it.outputName)}">Unduh .ejd</button>
+            `
+            : `<span class="batch-status-badge ${statusClass}">${statusLabel}</span>`;
+
+        return `
+            <div class="batch-file-item ${statusClass}" data-batch-id="${escapeHtml(it.id)}">
+                <div class="batch-file-main">
+                    <div class="batch-file-names">
+                        <span class="batch-file-src" title="${escapeHtml(it.fileName)}">${escapeHtml(it.fileName)}</span>
+                        ${outArrowHtml}
+                    </div>
+                    ${metaHtml}
+                </div>
+                <div class="batch-file-actions">
+                    ${actionBtnsHtml}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function runBatchConvertFiles(fileList) {
+    const rawFiles = Array.from(fileList || []).filter(Boolean);
+    if (rawFiles.length === 0) return;
+
+    const jobId = ++appState.batchJobId;
+    batchConvertState.isRunning = true;
+
+    const usedNamesSet = new Set(
+        batchConvertState.items
+            .filter((it) => it.status === 'done' && it.outputName)
+            .map((it) => it.outputName.toLowerCase())
+    );
+
+    const newItems = rawFiles.map((file, idx) => ({
+        id: `batch_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        fileName: file.name || `File_${idx + 1}`,
+        outputName: '',
+        dwgName: '',
+        sheetName: '',
+        formatLabel: '',
+        rowCount: 0,
+        sectionCount: 0,
+        ejdBytes: null,
+        byteLength: 0,
+        status: 'pending',
+        detailText: '',
+        error: ''
+    }));
+
+    batchConvertState.items.push(...newItems);
+    batchConvertState.progressPct = 4;
+    batchConvertState.progressText = `Memulai konversi ${newItems.length} file...`;
+    updateBatchConvertModalUI();
+
+    for (let i = 0; i < newItems.length; i++) {
+        if (jobId !== appState.batchJobId) break;
+        const item = newItems[i];
+        item.status = 'processing';
+        item.detailText = 'Membaca file...';
+        batchConvertState.progressText = `(${i + 1}/${newItems.length}) Mengkonversi ${item.fileName}...`;
+        batchConvertState.progressPct = Math.round(((i + 0.15) / newItems.length) * 100);
+        updateBatchConvertModalUI();
+        await yieldToMain(0);
+
+        try {
+            const res = await convertSingleBatchFile(item.file, usedNamesSet, jobId, (stepMsg) => {
+                if (jobId !== appState.batchJobId) return;
+                item.detailText = stepMsg;
+            });
+            if (res.cancelled || jobId !== appState.batchJobId) break;
+
+            if (res.ok) {
+                item.status = 'done';
+                item.dwgName = res.dwgName;
+                item.outputName = res.outputName;
+                item.sheetName = res.sheetName;
+                item.formatLabel = res.formatLabel;
+                item.rowCount = res.rowCount;
+                item.sectionCount = res.sectionCount;
+                item.ejdBytes = res.ejdBytes;
+                item.byteLength = res.byteLength;
+                item.error = '';
+            } else {
+                item.status = 'error';
+                item.error = res.error || 'Format sheet tidak dikenali';
+            }
+        } catch (err) {
+            console.error('Batch convert error:', err);
+            item.status = 'error';
+            item.error = err?.message ? String(err.message) : 'Gagal membaca file Excel / CSV';
+        }
+
+        batchConvertState.progressPct = Math.round(((i + 1) / newItems.length) * 100);
+        updateBatchConvertModalUI();
+        await yieldToMain(0);
+    }
+
+    if (jobId === appState.batchJobId) {
+        batchConvertState.isRunning = false;
+        const okCount = newItems.filter((it) => it.status === 'done').length;
+        const failCount = newItems.filter((it) => it.status === 'error').length;
+        batchConvertState.progressPct = 100;
+        batchConvertState.progressText = failCount > 0
+            ? `Selesai: ${okCount} berhasil · ${failCount} gagal`
+            : `Selesai mengkonversi ${okCount} file ke .ejd`;
+        updateBatchConvertModalUI();
+        showToast(okCount > 0
+            ? `BATCH SELESAI: ${okCount} FILE .EJD SIAP DIUNDUH`
+            : 'TIDAK ADA FILE YANG BERHASIL DIKONVERSI');
+    }
+}
+
+function downloadSingleBatchEjd(itemId) {
+    const item = batchConvertState.items.find((it) => it.id === itemId && it.status === 'done' && it.ejdBytes);
+    if (!item) return;
+    const blob = new Blob([item.ejdBytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = item.outputName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+    showToast(`DOWNLOADED ${item.outputName} (${formatByteSize(item.byteLength)})`);
+}
+
+async function downloadBatchEjdZip() {
+    const doneItems = batchConvertState.items.filter((it) => it.status === 'done' && it.ejdBytes);
+    if (doneItems.length === 0) {
+        showToast('BELUM ADA FILE .EJD YANG SIAP DIUNDUH');
+        return;
+    }
+
+    if (doneItems.length === 1) {
+        downloadSingleBatchEjd(doneItems[0].id);
+        return;
+    }
+
+    if (typeof JSZip === 'undefined') {
+        showToast('LIBRARY ZIP BELUM TERSEDIA');
+        return;
+    }
+
+    const zip = new JSZip();
+    doneItems.forEach((it) => {
+        zip.file(it.outputName, it.ejdBytes);
+    });
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}`;
+    const zipFilename = `Batch_EJD_${doneItems.length}_Files_${stamp}.zip`;
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = zipFilename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+    showToast(`DOWNLOADED ${zipFilename} (${doneItems.length} .ejd)`);
+}
+
+async function openBatchItemOnCanvas(itemId) {
+    const item = batchConvertState.items.find((it) => it.id === itemId && it.status === 'done' && it.ejdBytes);
+    if (!item) return;
+    closeBatchConvertModal();
+    await importEjdFileBytes(item.ejdBytes, item.outputName, item.dwgName);
+}
+
+function openBatchConvertModal() {
+    const backdrop = document.getElementById('batchConvertBackdrop');
+    if (!backdrop) return;
+    backdrop.classList.remove('hidden');
+    updateBatchConvertModalUI();
+}
+
+function closeBatchConvertModal() {
+    if (batchConvertState.isRunning) {
+        appState.batchJobId++;
+        batchConvertState.isRunning = false;
+    }
+    const backdrop = document.getElementById('batchConvertBackdrop');
+    if (backdrop) backdrop.classList.add('hidden');
 }
 
 let saveWorkspaceTimer = null;
@@ -8726,6 +9244,7 @@ function bindEvents() {
         document.getElementById('excelFileInput')?.click();
     });
     document.getElementById('excelFileInput')?.addEventListener('change', handleExcelUpload);
+    document.getElementById('btnBatchEjd')?.addEventListener('click', openBatchConvertModal);
     document.getElementById('btnLoadSample')?.addEventListener('click', loadSampleDiagram);
     document.getElementById('btnClearMarks')?.addEventListener('click', clearAllCompletedMarks);
     document.getElementById('btnClearAll')?.addEventListener('click', requestClearAllData);
@@ -8735,7 +9254,85 @@ function bindEvents() {
     document.getElementById('btnEmptyImport')?.addEventListener('click', () => {
         document.getElementById('excelFileInput')?.click();
     });
+    document.getElementById('btnEmptyBatchEjd')?.addEventListener('click', openBatchConvertModal);
     document.getElementById('btnEmptySample')?.addEventListener('click', loadSampleDiagram);
+
+    // Batch Convert Excel -> .ejd Modal events
+    const batchBackdrop = document.getElementById('batchConvertBackdrop');
+    const batchFileInput = document.getElementById('batchExcelFileInput');
+    const batchDropzone = document.getElementById('batchDropzone');
+    const batchFileList = document.getElementById('batchFileList');
+
+    document.getElementById('btnBatchSelectFiles')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        batchFileInput?.click();
+    });
+    batchDropzone?.addEventListener('click', () => {
+        batchFileInput?.click();
+    });
+    batchDropzone?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            batchFileInput?.click();
+        }
+    });
+    batchDropzone?.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        batchDropzone.classList.add('is-dragover');
+    });
+    batchDropzone?.addEventListener('dragleave', () => {
+        batchDropzone.classList.remove('is-dragover');
+    });
+    batchDropzone?.addEventListener('drop', (e) => {
+        e.preventDefault();
+        batchDropzone.classList.remove('is-dragover');
+        if (e.dataTransfer?.files?.length) {
+            runBatchConvertFiles(e.dataTransfer.files);
+        }
+    });
+    batchFileInput?.addEventListener('change', (e) => {
+        if (e.target.files?.length) {
+            runBatchConvertFiles(e.target.files);
+        }
+        e.target.value = '';
+    });
+    batchFileList?.addEventListener('click', (e) => {
+        const dlBtn = e.target.closest('[data-batch-dl]');
+        if (dlBtn) {
+            downloadSingleBatchEjd(dlBtn.dataset.batchDl);
+            return;
+        }
+        const openBtn = e.target.closest('[data-batch-open]');
+        if (openBtn) {
+            openBatchItemOnCanvas(openBtn.dataset.batchOpen);
+        }
+    });
+    document.getElementById('btnBatchClearList')?.addEventListener('click', () => {
+        if (batchConvertState.isRunning) return;
+        batchConvertState.items = [];
+        batchConvertState.progressPct = 0;
+        batchConvertState.progressText = '';
+        updateBatchConvertModalUI();
+    });
+    document.getElementById('btnBatchCancel')?.addEventListener('click', () => {
+        appState.batchJobId++;
+        batchConvertState.isRunning = false;
+        batchConvertState.progressText = 'Proses batch dibatalkan oleh pengguna';
+        batchConvertState.items.forEach((it) => {
+            if (it.status === 'processing' || it.status === 'pending') {
+                it.status = 'error';
+                it.error = 'Dibatalkan';
+            }
+        });
+        updateBatchConvertModalUI();
+        showToast('PROSES BATCH DIBATALKAN');
+    });
+    document.getElementById('btnBatchDownloadZip')?.addEventListener('click', downloadBatchEjdZip);
+    document.getElementById('btnCloseBatchModal')?.addEventListener('click', closeBatchConvertModal);
+    document.getElementById('btnCloseBatchModalX')?.addEventListener('click', closeBatchConvertModal);
+    batchBackdrop?.addEventListener('click', (e) => {
+        if (e.target === batchBackdrop) closeBatchConvertModal();
+    });
 
     // Clear Confirmation Modal
     const clearBackdrop = document.getElementById('clearConfirmBackdrop');
@@ -8928,6 +9525,12 @@ function bindEvents() {
             label: 'Import Excel / CSV / .ejd',
             targetId: 'btnImportXls',
             run: () => document.getElementById('excelFileInput')?.click()
+        },
+        U: {
+            type: 'action',
+            label: 'Batch Convert Excel → .ejd',
+            targetId: 'btnBatchEjd',
+            run: openBatchConvertModal
         },
         L: {
             type: 'action',
@@ -9193,6 +9796,7 @@ function bindEvents() {
                 { desc: 'Ubah Nama DWG', keys: ['Alt', 'N'] },
                 { desc: 'Download Template Excel', keys: ['Alt', 'T'] },
                 { desc: 'Import File Excel / CSV / .ejd', keys: ['Alt', 'I'] },
+                { desc: 'Batch Convert Excel (PPCS/JOINT/Sheet1) → .ejd', keys: ['Alt', 'U'] },
                 { desc: 'Load Sample PPCS', keys: ['Alt', 'L'] },
                 { desc: 'Clear All Marks (Checklist Complete)', keys: ['Alt', 'R'] },
                 { desc: 'Clear Canvas (Konfirmasi)', keys: ['Alt', 'D'] }
@@ -9470,6 +10074,9 @@ function bindEvents() {
             }
             closeExportMenu();
             closeShortcutLegend();
+            if (batchBackdrop && !batchBackdrop.classList.contains('hidden')) {
+                closeBatchConvertModal();
+            }
             if (clearBackdrop && !clearBackdrop.classList.contains('hidden')) {
                 clearBackdrop.classList.add('hidden');
             }
